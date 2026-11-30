@@ -1,12 +1,12 @@
 // ─────────────────────────────────────────────────────────────
 // The ONE place the UI talks to a backend.
-// Every page calls `api.something()`. Set VITE_USE_MOCK=false in .env
-// and the `real` object below is used instead of the fake data.
-// Endpoint paths are suggestions: rename them to match your controllers.
+// Every page calls `api.something()`. The `real` object below talks to the Spring Boot API;
+// set VITE_USE_MOCK=true only to work on the UI with in-memory fake data (never in a deployment).
 // ─────────────────────────────────────────────────────────────
 import * as mock from './mock';
+import { videoDuration } from '../utils';
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
 async function http(path, { method = 'GET', body } = {}) {
@@ -19,12 +19,21 @@ async function http(path, { method = 'GET', body } = {}) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/me/password')) {
+  if (res.status === 401 && !['/auth/login', '/auth/google', '/auth/me/password'].some((p) => path.startsWith(p))) {
     localStorage.removeItem('barlog.token');
     window.location.href = '/login';
   }
-  if (!res.ok) throw new Error((await res.text()) || `Request failed (${res.status})`);
-  return res.status === 204 ? null : res.json();
+  if (!res.ok) {
+    const text = await res.text();
+    let message = text;
+    try { message = JSON.parse(text).message || text; } catch { /* plain-text body */ }
+    const err = new Error(message || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  // Some endpoints answer with an empty body (204 No Content, 202 Accepted): treat that as null.
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
 const qs = (o) => {
@@ -48,30 +57,56 @@ const real = {
 
   // FR-005
   listSessions: () => http('/sessions'),
+  getActiveSession: () => http('/sessions/active'), // null (204) when no workout is in progress
   getSession: (id) => http(`/sessions/${id}`),
   createSession: ({ notes }) => http('/sessions', { method: 'POST', body: { notes } }),
+  updateSession: (id, { notes }) => http(`/sessions/${id}`, { method: 'PATCH', body: { notes } }),
   finishSession: (id) => http(`/sessions/${id}/finish`, { method: 'PATCH' }),
+  deleteSession: (id) => http(`/sessions/${id}`, { method: 'DELETE' }),
 
   // FR-007..009: { exerciseId, progression, reps, weightKg, rpe, notes }
   addSet: (sessionId, set) => http(`/sessions/${sessionId}/sets`, { method: 'POST', body: set }),
   getSet: (setId) => http(`/sets/${setId}`),
+  updateSet: (setId, set) => http(`/sets/${setId}`, { method: 'PATCH', body: set }),
+  deleteSet: (setId) => http(`/sets/${setId}`, { method: 'DELETE' }),
 
-  // FR-013/014: 1) get presigned PUT  2) PUT file straight to S3  3) tell backend it landed
+  // Post-session journal: { mood, energy, tags, body }
+  listJournal: () => http('/journal'),
+  getJournal: (sessionId) => http(`/sessions/${sessionId}/journal`), // null (204) when not written yet
+  saveJournal: (sessionId, entry) => http(`/sessions/${sessionId}/journal`, { method: 'PUT', body: entry }),
+  deleteJournal: (sessionId) => http(`/sessions/${sessionId}/journal`, { method: 'DELETE' }),
+
+  // Set to false to hide the video upload box on Set Detail.
+  videoUploadEnabled: true,
+
+  // FR-012..015: 1) the API validates the file and returns a presigned PUT,
+  // 2) the browser uploads straight to S3 (video bytes never go through the API),
+  // 3) confirm, so the API checks the object landed and starts pose analysis in the background.
   async uploadVideo(setId, file) {
-    const { uploadUrl, videoId } = await http(`/sets/${setId}/video/upload-url`, {
+    const ticket = await http(`/sets/${setId}/video/upload-url`, {
       method: 'POST',
       body: { fileName: file.name, contentType: file.type, sizeBytes: file.size },
     });
-    const put = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
-    if (!put.ok) throw new Error('Upload to storage failed.');
-    return http(`/videos/${videoId}/confirm`, { method: 'POST' }); // backend then dispatches analysis (FR-015)
+    const duration = videoDuration(file); // read while the upload runs
+    let put;
+    try {
+      put = await fetch(ticket.uploadUrl, { method: 'PUT', headers: ticket.headers, body: file });
+    } catch {
+      throw new Error('Could not reach video storage. Check your connection and try again.');
+    }
+    if (!put.ok) throw new Error('Uploading the video failed. Try again.');
+    return http(`/sets/${setId}/video/confirm`, {
+      method: 'POST',
+      body: { key: ticket.key, fileName: file.name, durationSeconds: await duration },
+    });
   },
+  reanalyzeVideo: (videoId) => http(`/videos/${videoId}/reanalyze`, { method: 'POST' }),
 
   // Sets that have analyzed videos, newest first. Used by Compare.
   listVideoSets: () => http('/sets?hasVideo=true'),
 
-  // FR-021..023 -> { totals: { volume, maxReps, sessions }, points: [{ date, volume, maxReps, sessions }] }
-  getProgress: ({ range, exerciseId }) => http(`/progress${qs({ range, exerciseId })}`),
+  // FR-021..023 (progression needs exerciseId) -> { totals: { volume, maxReps, sessions }, points: [{ date, volume, maxReps, sessions }] }
+  getProgress: ({ range, exerciseId, progression }) => http(`/progress${qs({ range, exerciseId, progression })}`),
 };
 
 export const api = USE_MOCK ? mock : real;

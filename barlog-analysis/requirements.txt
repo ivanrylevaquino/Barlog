@@ -1,0 +1,7 @@
+# Runtime dependencies, versions tested together. Install CPU PyTorch first (smaller download):
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.2
+ultralytics==8.4.223
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+opencv-python==5.1.0.95
+httpx==0.29.0              # downloads clips from presigned URLs

@@ -10,12 +10,16 @@ const METRICS = { volume: 'Total reps', maxReps: 'Max reps', sessions: 'Sessions
 export default function Progress() {
   const [range, setRange] = useState(30);
   const [exerciseId, setExerciseId] = useState('');
+  const [progression, setProgression] = useState(''); // FR-023: only offered once an exercise is chosen
   const [metric, setMetric] = useState('volume');
   const [exercises, setExercises] = useState([]);
   const [data, setData] = useState(null);
 
   useEffect(() => { api.getExercises().then(setExercises); }, []);
-  useEffect(() => { setData(null); api.getProgress({ range, exerciseId }).then(setData); }, [range, exerciseId]);
+  useEffect(() => { setData(null); api.getProgress({ range, exerciseId, progression }).then(setData); }, [range, exerciseId, progression]);
+
+  const stages = exercises.find((e) => String(e.id) === String(exerciseId))?.progressions || [];
+  const pickExercise = (id) => { setExerciseId(id); setProgression(''); };
 
   const points = (data?.points || []).map((p) => ({ ...p, label: fmtDate(p.date) }));
   const axis = { stroke: '#6b7b77', fontSize: 12, tickLine: false, axisLine: false };
@@ -27,10 +31,18 @@ export default function Progress() {
         <div className="seg" role="group" aria-label="Time range">
           {RANGES.map(([v, l]) => <button key={v} aria-pressed={range === v} onClick={() => setRange(v)}>{l}</button>)}
         </div>
-        <select aria-label="Exercise" style={{ maxWidth: 220 }} value={exerciseId} onChange={(e) => setExerciseId(e.target.value)}>
-          <option value="">All exercises</option>
-          {exercises.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-        </select>
+        <div className="row">
+          <select aria-label="Exercise" style={{ maxWidth: 220 }} value={exerciseId} onChange={(e) => pickExercise(e.target.value)}>
+            <option value="">All exercises</option>
+            {exercises.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+          {stages.length > 0 && (
+            <select aria-label="Progression stage" style={{ maxWidth: 180 }} value={progression} onChange={(e) => setProgression(e.target.value)}>
+              <option value="">All stages</option>
+              {stages.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          )}
+        </div>
       </div>
 
       <div className="stats">

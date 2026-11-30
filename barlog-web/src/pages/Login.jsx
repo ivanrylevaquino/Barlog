@@ -4,6 +4,13 @@ import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../auth.jsx';
 import Logo from '../components/Logo.jsx';
 
+// Tell "the server is down" apart from "your credentials were rejected" (network errors have no HTTP status).
+const loginError = (e, rejected) => {
+  if (e?.status === undefined) return 'Cannot reach the BarLog server. Check that it is running (it may be waking up) and try again.';
+  if (e.status >= 500) return 'The server had a problem signing you in. Try again in a moment.';
+  return rejected;
+};
+
 export default function Login() {
   const { user, login, loginWithPassword } = useAuth();
   const nav = useNavigate();
@@ -18,8 +25,8 @@ export default function Login() {
     try {
       await login(res.credential);
       nav('/');
-    } catch {
-      setError('Invalid or expired Google sign-in. Please try again.');
+    } catch (e) {
+      setError(loginError(e, 'Invalid or expired Google sign-in. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -35,8 +42,8 @@ export default function Login() {
     try {
       await loginWithPassword(email.trim(), password);
       nav('/');
-    } catch {
-      setError('Invalid email or password.');
+    } catch (e) {
+      setError(loginError(e, 'Invalid email or password.'));
     } finally {
       setBusy(false);
     }

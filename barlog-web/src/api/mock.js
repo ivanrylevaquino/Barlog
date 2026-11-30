@@ -105,6 +105,69 @@ export async function changePassword() {
   mockUser = { ...mockUser, hasPassword: true };
   return { token: 'mock-jwt', user: { ...mockUser } };
 }
+export const videoUploadEnabled = true;
+
+// ---- journal ----
+let journal = {}; // sessionId -> entry
+const journalDto = (sessionId) => {
+  const s = sessions.find((x) => x.id === sessionId);
+  const e = journal[sessionId];
+  return e && s ? {
+    ...e, sessionId, sessionDate: s.date,
+    recap: { exercises: [...new Set(s.sets.map((x) => x.exerciseName))], sets: s.sets.length, reps: s.sets.reduce((a, x) => a + x.reps, 0) },
+  } : null;
+};
+export async function listJournal() {
+  await wait();
+  return sessions.filter((s) => journal[s.id]).map((s) => journalDto(s.id));
+}
+export async function getJournal(sessionId) { await wait(100); return journalDto(sessionId); }
+export async function saveJournal(sessionId, { mood, energy, tags, body }) {
+  await wait(200);
+  const s = sessions.find((x) => x.id === sessionId);
+  if (!s.endedAt) throw new Error('Finish the workout before writing about it.');
+  const now = new Date().toISOString();
+  journal[sessionId] = { id: journal[sessionId]?.id || uid(), mood, energy, tags: tags || [], body: (body || '').trim(), createdAt: journal[sessionId]?.createdAt || now, updatedAt: now };
+  s.mood = mood;
+  return journalDto(sessionId);
+}
+export async function deleteJournal(sessionId) {
+  await wait(100);
+  delete journal[sessionId];
+  const s = sessions.find((x) => x.id === sessionId);
+  if (s) s.mood = null;
+  return null;
+}
+export async function getActiveSession() {
+  await wait(100);
+  return sessions.find((s) => !s.endedAt) || null;
+}
+export async function updateSession(id, { notes }) {
+  await wait(100);
+  const s = sessions.find((x) => x.id === id);
+  s.notes = notes || '';
+  return s;
+}
+export async function deleteSession(id) {
+  await wait(100);
+  sessions = sessions.filter((x) => x.id !== id);
+  return null;
+}
+export async function updateSet(id, data) {
+  await wait(100);
+  const set = findSet(id);
+  Object.assign(set, { reps: data.reps, progression: data.progression, weightKg: data.weightKg || 0, rpe: data.rpe, notes: data.notes || '' });
+  return { ...set };
+}
+export async function deleteSet(id) {
+  await wait(100);
+  const s = sessions.find((x) => x.sets.some((y) => y.id === id));
+  const gone = s.sets.find((y) => y.id === id);
+  s.sets = s.sets.filter((y) => y.id !== id);
+  let n = 1;
+  s.sets.forEach((y) => { if (y.exerciseId === gone.exerciseId) y.setNumber = n++; });
+  return null;
+}
 export async function getExercises() { await wait(100); return EXERCISES; }
 export async function listSessions() { await wait(); return sessions; }
 export async function getSession(id) {
@@ -156,16 +219,18 @@ export async function uploadVideo(setId, file) {
   }, 5000);
   return set.video;
 }
+export async function reanalyzeVideo() { await wait(100); return null; }
 export async function listVideoSets() {
   await wait();
   return allSets().filter((s) => s.video && s.video.status === 'COMPLETED').sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
-export async function getProgress({ range = 30, exerciseId } = {}) {
+export async function getProgress({ range = 30, exerciseId, progression } = {}) {
   await wait();
   const cutoff = range === 'all' ? 0 : Date.now() - Number(range) * 864e5;
   const byDay = {};
   allSets().forEach((s) => {
     if (exerciseId && s.exerciseId !== Number(exerciseId)) return;
+    if (progression && s.progression.toLowerCase() !== progression.toLowerCase()) return;
     if (new Date(s.sessionDate).getTime() < cutoff) return;
     const key = s.sessionDate.slice(0, 10);
     const d = (byDay[key] ||= { date: key, volume: 0, maxReps: 0, sessionIds: new Set() });
