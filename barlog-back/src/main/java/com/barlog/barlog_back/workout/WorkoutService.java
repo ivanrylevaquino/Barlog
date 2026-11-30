@@ -183,11 +183,20 @@ public class WorkoutService {
     // ── Progress analytics (FR-021, FR-022, FR-023) ───────────────────────
 
     @Transactional(readOnly = true)
-    public ProgressDto getProgress(UUID userId, String range, Long exerciseId) {
+    /** FR-021..FR-023: totals and per-day points, optionally for one exercise and one of its progression stages. */
+    public ProgressDto getProgress(UUID userId, String range, Long exerciseId, String progression) {
         String r = (range == null || range.isBlank()) ? "30" : range.trim().toLowerCase();
         if (!RANGES.contains(r)) throw new IllegalArgumentException("Range must be one of 7, 30, 90 or all.");
-        if (exerciseId != null && !exerciseRepository.existsById(exerciseId)) {
-            throw new ResourceNotFoundException("Exercise not found.");
+        Exercise exercise = exerciseId == null ? null : exerciseRepository.findById(exerciseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Exercise not found."));
+        String stage = null;
+        if (progression != null && !progression.isBlank()) {
+            if (exercise == null) throw new IllegalArgumentException("Choose an exercise to filter by progression stage.");
+            stage = exercise.canonicalProgression(progression);
+            if (stage == null) {
+                throw new IllegalArgumentException("'" + progression.strip() + "' is not a progression stage for "
+                        + exercise.getName() + ". Choose one of: " + String.join(", ", exercise.getProgressionList()) + ".");
+            }
         }
         Instant from = r.equals("all") ? Instant.EPOCH : Instant.now().minus(Long.parseLong(r), ChronoUnit.DAYS);
 
@@ -200,6 +209,7 @@ public class WorkoutService {
             LocalDate date = s.getStartedAt().atZone(zone).toLocalDate();
             for (ExerciseSet set : s.getSets()) {
                 if (exerciseId != null && !set.getExercise().getExerciseId().equals(exerciseId)) continue;
+                if (stage != null && !stage.equals(set.getProgression())) continue;
                 Day d = byDay.computeIfAbsent(date, k -> new Day(new int[2], new HashSet<>()));
                 d.volMax()[0] += set.getTotalReps();
                 d.volMax()[1] = Math.max(d.volMax()[1], set.getReps());

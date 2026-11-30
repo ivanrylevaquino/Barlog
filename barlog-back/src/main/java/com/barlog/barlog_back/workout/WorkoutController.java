@@ -105,7 +105,8 @@ public class WorkoutController {
     @GetMapping("/progress")
     public ProgressDto progress(@AuthenticationPrincipal UserPrincipal me,
                                 @RequestParam(required = false) String range,
-                                @RequestParam(required = false) Long exerciseId) {
-        return service.getProgress(me.getUserId(), range, exerciseId);
+                                @RequestParam(required = false) Long exerciseId,
+                                @RequestParam(required = false) String progression) {
+        return service.getProgress(me.getUserId(), range, exerciseId, progression);
     }
 }

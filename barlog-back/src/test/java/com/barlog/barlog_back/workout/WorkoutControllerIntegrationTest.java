@@ -132,6 +132,18 @@ class WorkoutControllerIntegrationTest {
                 .andExpect(jsonPath("$.totals.sessions").value(1))
                 .andExpect(jsonPath("$.points.length()").value(1));
 
+        // FR-023: filter by exercise and progression stage (case-insensitive); stages need an exercise
+        mvc.perform(as(tokenA, get("/api/progress?range=7&exerciseId=" + ex + "&progression=diamond")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totals.volume").value(6));
+        mvc.perform(as(tokenA, get("/api/progress?range=7&exerciseId=" + ex + "&progression=Standard")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totals.volume").value(0))
+                .andExpect(jsonPath("$.points.length()").value(0));
+        body(as(tokenA, get("/api/progress?range=7&progression=Diamond")), 400);
+        body(as(tokenA, get("/api/progress?range=7&exerciseId=" + ex + "&progression=Teleport")), 400);
+        body(as(tokenA, get("/api/progress?range=7&exerciseId=999999")), 404);
+
         mvc.perform(as(tokenA, get("/api/sessions")))
                 .andExpect(jsonPath("$.length()").value(1));
 

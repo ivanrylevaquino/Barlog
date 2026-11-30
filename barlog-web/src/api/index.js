@@ -105,8 +105,8 @@ const real = {
   // Sets that have analyzed videos, newest first. Used by Compare.
   listVideoSets: () => http('/sets?hasVideo=true'),
 
-  // FR-021..023 -> { totals: { volume, maxReps, sessions }, points: [{ date, volume, maxReps, sessions }] }
-  getProgress: ({ range, exerciseId }) => http(`/progress${qs({ range, exerciseId })}`),
+  // FR-021..023 (progression needs exerciseId) -> { totals: { volume, maxReps, sessions }, points: [{ date, volume, maxReps, sessions }] }
+  getProgress: ({ range, exerciseId, progression }) => http(`/progress${qs({ range, exerciseId, progression })}`),
 };
 
 export const api = USE_MOCK ? mock : real;

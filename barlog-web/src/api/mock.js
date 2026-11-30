@@ -224,12 +224,13 @@ export async function listVideoSets() {
   await wait();
   return allSets().filter((s) => s.video && s.video.status === 'COMPLETED').sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
-export async function getProgress({ range = 30, exerciseId } = {}) {
+export async function getProgress({ range = 30, exerciseId, progression } = {}) {
   await wait();
   const cutoff = range === 'all' ? 0 : Date.now() - Number(range) * 864e5;
   const byDay = {};
   allSets().forEach((s) => {
     if (exerciseId && s.exerciseId !== Number(exerciseId)) return;
+    if (progression && s.progression.toLowerCase() !== progression.toLowerCase()) return;
     if (new Date(s.sessionDate).getTime() < cutoff) return;
     const key = s.sessionDate.slice(0, 10);
     const d = (byDay[key] ||= { date: key, volume: 0, maxReps: 0, sessionIds: new Set() });
