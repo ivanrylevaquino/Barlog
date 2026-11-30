@@ -97,3 +97,15 @@ def test_analyze_endpoint_reads_the_presigned_url_and_cleans_up(server, monkeypa
     assert client.post("/analyze", json={"videoUrl": server + "/expired.mp4"}).status_code == 502
     assert client.post("/analyze", json={"videoUrl": server + "/clip.mp4", "exercise": "BURPEE"}).status_code == 400
     assert client.post("/analyze", json={"exercise": "PUSH_UP"}).status_code == 422
+
+
+def test_api_key_is_required_when_configured(server, monkeypatch):
+    monkeypatch.setattr(app_module.pose, "extract", lambda path: ([Frame(t=0, kpts=None)] * 6, 30.0, 120.0, (640, 480)))
+    monkeypatch.setenv("ANALYSIS_API_KEY", "test-key-0123456789")
+    client = TestClient(app_module.app)
+    body = {"videoUrl": server + "/clip.mp4"}
+
+    assert client.post("/analyze", json=body).status_code == 401
+    assert client.post("/analyze", json=body, headers={"X-Api-Key": "wrong"}).status_code == 401
+    assert client.post("/analyze", json=body, headers={"X-Api-Key": "test-key-0123456789"}).status_code == 200
+    assert client.get("/health").status_code == 200   # the uptime pinger needs no key

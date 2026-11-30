@@ -7,20 +7,47 @@ clip in S3; failures here never break workout logging.
 """
 from __future__ import annotations
 
+import hmac
 import logging
 import os
+import threading
 import time
+from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 from . import fetch, pose
 from .detect import detect
 from .rules import SUPPORTED, analyze
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("barlog.analysis")
-app = FastAPI(title="BarLog pose analysis", version="0.2.0")
+
+# One clip at a time: a YOLO model must not be shared across threads, and on a 2-vCPU host running clips one after
+# another is as fast overall as running them side by side.
+_model_lock = threading.Lock()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    if not os.getenv("ANALYSIS_API_KEY"):
+        log.warning("ANALYSIS_API_KEY is not set: /analyze is open to anyone who can reach this service.")
+    if os.getenv("PRELOAD_MODEL") == "1":   # set in the Docker image so the first analysis is not slowed down
+        pose.model()
+        log.info("Pose model %s loaded.", pose.MODEL_NAME)
+    yield
+
+
+app = FastAPI(title="BarLog pose analysis", version="0.3.0", lifespan=lifespan)
+
+
+def require_api_key(x_api_key: Optional[str] = Header(default=None)):
+    """Only the BarLog API may call /analyze when ANALYSIS_API_KEY is set (it is, when deployed)."""
+    expected = os.getenv("ANALYSIS_API_KEY", "")
+    if expected and not hmac.compare_digest((x_api_key or "").encode(), expected.encode()):
+        raise HTTPException(401, "Missing or invalid API key.")
 
 
 class AnalyzeRequest(BaseModel):
@@ -42,7 +69,7 @@ def track(frames, size) -> dict:
                        for f in frames]}
 
 
-@app.post("/analyze")
+@app.post("/analyze", dependencies=[Depends(require_api_key)])
 def analyze_video(req: AnalyzeRequest):
     wanted = req.exercise.upper()
     if wanted != "AUTO" and wanted not in SUPPORTED:
@@ -55,7 +82,8 @@ def analyze_video(req: AnalyzeRequest):
         log.warning("Download failed: %s", e)
         raise HTTPException(502, str(e))
     try:
-        frames, fps, brightness, size = pose.extract(path)
+        with _model_lock:
+            frames, fps, brightness, size = pose.extract(path)
     except ValueError as e:
         return {"status": "FAILED", "failureReason": "DETECTION_FAILED", "overall": "FAILED", "repsDetected": 0,
                 "partialReps": 0, "holdSeconds": None, "summary": str(e), "items": [], "repEvents": [], "metrics": {}}
