@@ -84,8 +84,8 @@ Needed only for rep counting and form feedback on uploaded videos. Uses a **pret
 ```powershell
 cd barlog-analysis
 python -m venv .venv
-.venv\Scripts\pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.2
+.venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\uvicorn barlog_analysis.app:app --port 8001
 ```
 The backend calls it at `ANALYSIS_URL` (default `http://localhost:8001`) and passes a short-lived presigned URL to the
@@ -139,6 +139,12 @@ AWS_SECRET_ACCESS_KEY=<secret key>
 `s3:ListBucket` lets S3 answer "not found" (instead of "access denied") when a video is confirmed before it finished
 uploading.
 
+## Deployment
+BarLog runs on free tiers: Vercel (web), Render (API, Docker), Hugging Face Spaces (pose service, Docker),
+Supabase (database) and AWS S3 (videos), with UptimeRobot keeping everything awake. Step-by-step guide:
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `GET /api/health` is public for the uptime pinger, and with
+`BARLOG_PRODUCTION=true` the API refuses to start on unsafe development defaults.
+
 ## API Endpoints
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -152,6 +158,7 @@ uploading.
 | `PATCH` | `/api/auth/me/preferences` | Bearer JWT | Update preferred weight unit (`KG` / `LB`) |
 | `POST` | `/api/auth/logout` | Bearer JWT | Revoke the current JWT |
 | `GET` | `/api/dashboard/practitioner` | `ROLE_PRACTITIONER` | Practitioner dashboard |
+| `GET` | `/api/health` | Public | Health check (also queries the database); used by the uptime pinger |
 | `GET` | `/api/exercises` | `ROLE_PRACTITIONER` | Predefined exercise catalogue with progression stages (FR-006) |
 | `GET` | `/api/sessions` | `ROLE_PRACTITIONER` | List own workout sessions with sets, newest first (FR-025) |
 | `GET` | `/api/sessions/active` | `ROLE_PRACTITIONER` | The unfinished session, or `204` if none |
