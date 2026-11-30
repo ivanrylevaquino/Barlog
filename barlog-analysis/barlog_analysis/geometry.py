@@ -6,6 +6,7 @@ from typing import Optional, Sequence
 
 # COCO-17 keypoint indices, as produced by Ultralytics YOLO pose models.
 NOSE = 0
+L_EAR, R_EAR = 3, 4
 L_SHOULDER, R_SHOULDER = 5, 6
 L_ELBOW, R_ELBOW = 7, 8
 L_WRIST, R_WRIST = 9, 10

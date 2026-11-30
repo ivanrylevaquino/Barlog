@@ -172,7 +172,7 @@ export default function SetDetail() {
       <section className="card stack-sm">
         <div className="row between"><h2>Form feedback</h2><StatusPill video={set.video} /></div>
         <Feedback video={set.video} />
-        {set.video?.status === 'FAILED' && set.video.analysis?.failureReason === 'SERVICE_UNAVAILABLE' && (
+        {(set.video?.status === 'COMPLETED' || set.video?.status === 'FAILED') && (
           <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={retry}>Analyze again</button>
         )}
         {api.videoUploadEnabled && (

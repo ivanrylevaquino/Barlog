@@ -14,7 +14,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Optional, Sequence
 
-from .geometry import (NOSE, SIDES, angle, dist, fmt_time, signed_offset_from_line, smooth,
+from .geometry import (L_EAR, NOSE, R_EAR, SIDES, angle, dist, fmt_time, signed_offset_from_line, smooth,
                        tilt_from_horizontal, tilt_from_vertical)
 
 MIN_CONF = 0.5          # keypoint confidence needed to trust a joint
@@ -70,6 +70,26 @@ class Check:
     severe: bool = False                  # failing on most reps is an ERROR rather than a WARNING
 
 
+def _face_y(j) -> Optional[float]:
+    """Image height of the face, used to judge "chin over the bar". The nose is used when visible (side or front
+    view). Filmed from behind the nose is hidden but the ears show, and they sit at about nose height, so the same
+    rep gets the same verdict from either angle. None when the head cannot be seen at all."""
+    if j["nose"] is not None:
+        return j["nose"][1]
+    if j["ears"]:
+        ear_y = sum(e[1] for e in j["ears"]) / len(j["ears"])
+        return ear_y + 0.15 * (j["shoulder"][1] - ear_y)   # nose sits a little below ear level
+    return None
+
+
+def _chin_over_bar(j) -> Optional[bool]:
+    """Face above the hands (the bar). None = could not judge, so the check is skipped rather than failed."""
+    face = _face_y(j)
+    if face is None:
+        return None
+    return face < min(j["wrist"][1], j["wrist2"][1] if j["wrist2"] else j["wrist"][1])
+
+
 def _body_line(j):
     return angle(j["shoulder"], j["hip"], j["ankle"])
 
@@ -103,7 +123,7 @@ EXERCISES: dict[str, object] = {
     "PULL_UP": RepExercise(
         joints=("shoulder", "elbow", "wrist", "hip"),
         primary=("shoulder", "elbow", "wrist"), extended=145, flexed=80,
-        measures=lambda j: {"chin_over": j["nose"] is not None and j["nose"][1] < min(j["wrist"][1], j["wrist2"][1] if j["wrist2"] else j["wrist"][1]),
+        measures=lambda j: {"chin_over": _chin_over_bar(j),
                             "hip_x": j["hip"][0], "torso": dist(j["shoulder"], j["hip"])},
         checks=[
             Check(lambda r: r.bottom.get("chin_over"),
@@ -210,6 +230,7 @@ def _joints(f: Frame, side: str, needed: tuple[str, ...]) -> Optional[dict]:
     if any(j[n][2] < MIN_CONF for n in needed):
         return None
     j["nose"] = f.kpts[NOSE] if f.kpts[NOSE][2] >= MIN_CONF else None
+    j["ears"] = [f.kpts[i] for i in (L_EAR, R_EAR) if f.kpts[i][2] >= MIN_CONF]
     w2 = f.kpts[other["wrist"]]
     j["wrist2"] = w2 if w2[2] >= MIN_CONF else None
     return j

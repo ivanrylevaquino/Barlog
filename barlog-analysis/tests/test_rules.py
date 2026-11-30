@@ -153,6 +153,32 @@ def test_pullups_chin_below_bar_and_half_hang():
     assert "chin doesn't clear the bar" in texts
 
 
+def pullup_from_behind(theta, ears=True):
+    """Filmed from behind: the nose is not visible; only the ears (if any) show where the head is."""
+    k = list(pullup(theta))
+    k[0] = (0.0, 0.0, 0.05)
+    if ears:
+        sx, sy, _ = k[R["shoulder"]]
+        k[4] = (sx, sy - 45, 0.9)
+    return k
+
+
+def test_pullups_from_behind_judge_the_chin_from_the_ears():
+    r = analyze(frames_from([pullup_from_behind(a) for a in rep_angles(4, 170, 40)]), "PULL_UP")
+    assert r["repsDetected"] == 4
+    texts = " ".join(i["text"] for i in r["items"])
+    assert "chin clears the bar" in texts and "chin doesn't clear" not in texts
+
+    shallow = analyze(frames_from([pullup_from_behind(a) for a in [170] * 6 + rep_angles(4, 170, 75, lead_s=0)]), "PULL_UP")
+    assert "chin doesn't clear the bar" in " ".join(i["text"] for i in shallow["items"])
+
+
+def test_pullups_chin_is_not_judged_when_the_head_is_hidden():
+    r = analyze(frames_from([pullup_from_behind(a, ears=False) for a in rep_angles(4, 170, 40)]), "PULL_UP")
+    assert r["repsDetected"] == 4
+    assert not any("chin" in i["text"] for i in r["items"])   # skipped, not failed
+
+
 def test_pullups_swing_is_flagged():
     trace = rep_angles(3, 170, 40)
     poses = [pullup(a, swing=40 * math.sin(i / 3)) for i, a in enumerate(trace)]
