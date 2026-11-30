@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trash2, Video } from 'lucide-react';
+import { Pencil, Trash2, Video } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { entryLabel, fmtDate } from '../utils';
@@ -12,6 +12,8 @@ export default function History() {
   const [sessions, setSessions] = useState(null);
   const [q, setQ] = useState('');
   const [error, setError] = useState('');
+  const [editing, setEditing] = useState(null); // { id, notes } while a session's notes are being edited (FR-005)
+  const [savingNotes, setSavingNotes] = useState(false);
   useEffect(() => { api.listSessions().then(setSessions).catch((e) => setError(e.message || 'Could not load history.')); }, []);
 
   const remove = async (s) => {
@@ -20,6 +22,16 @@ export default function History() {
       await api.deleteSession(s.id);
       setSessions(sessions.filter((x) => x.id !== s.id));
     } catch (e) { setError(e.message || 'Could not delete the session.'); }
+  };
+
+  const saveNotes = async () => {
+    setSavingNotes(true);
+    try {
+      const updated = await api.updateSession(editing.id, { notes: editing.notes.trim() });
+      setSessions(sessions.map((x) => (x.id === editing.id ? { ...x, notes: updated?.notes ?? editing.notes.trim() } : x)));
+      setEditing(null);
+    } catch (e) { setError(e.message || 'Could not save the notes.'); }
+    finally { setSavingNotes(false); }
   };
 
   const shown = useMemo(() => {
@@ -48,10 +60,20 @@ export default function History() {
                 <h2>{fmtDate(s.date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
                 <div className="row" style={{ gap: 8 }}>
                   <span className="muted small">{s.sets.length} sets{!s.endedAt ? ' · in progress' : ''}</span>
+                  <button className="btn ghost" aria-label="Edit session notes" onClick={() => setEditing({ id: s.id, notes: s.notes || '' })}><Pencil size={16} /></button>
                   <button className="btn ghost" aria-label="Delete session" onClick={() => remove(s)}><Trash2 size={16} /></button>
                 </div>
               </div>
-              {s.notes && <p className="muted small">{s.notes}</p>}
+              {editing?.id === s.id ? (
+                <div className="stack-sm" style={{ marginTop: 8 }}>
+                  <textarea aria-label="Session notes" maxLength={1000} value={editing.notes} placeholder="Upper body day, park bars"
+                    onChange={(e) => setEditing({ ...editing, notes: e.target.value })} />
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn primary" onClick={saveNotes} disabled={savingNotes}>{savingNotes ? 'Saving…' : 'Save notes'}</button>
+                    <button className="btn" onClick={() => setEditing(null)} disabled={savingNotes}>Cancel</button>
+                  </div>
+                </div>
+              ) : s.notes && <p className="muted small">{s.notes}</p>}
               {s.endedAt && (
                 <Link to={`/journal/${s.id}`} className="small journal-link" style={{ '--mood': moodOf(s.mood)?.color }}>
                   {s.mood ? <><span className="mood-dot" aria-hidden="true" /> Felt {moodOf(s.mood).word.toLowerCase()} · read journal</> : 'How did this session feel? Write in your journal'}
