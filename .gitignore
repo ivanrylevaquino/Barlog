@@ -43,3 +43,8 @@ logs/
 
 # Uploaded set videos (local storage)
 barlog-back/uploads/
+
+# Old submission documents and local working notes (kept on disk, not in the repo)
+IT342-BARLOG-Completion-Report-AQUINO.pdf
+IT342_G01_Aquino_Ivan_BarLog_SRS*.docx
+Instructions
