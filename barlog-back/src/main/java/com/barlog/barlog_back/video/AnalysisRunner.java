@@ -19,10 +19,10 @@ public class AnalysisRunner {
 
     @Async
     public void run(UUID videoId) {
-        videos.job(videoId).ifPresent(job -> {
+        videos.startJob(videoId).ifPresent(job -> {
             String result;
             try {
-                result = client.analyze(job.path(), "AUTO", job.exercise());
+                result = client.analyze(job.videoUrl(), "AUTO", job.exercise());
             } catch (Exception e) {
                 videos.recordServiceFailure(videoId, e.getMessage());
                 return;

@@ -24,12 +24,13 @@ public class AnalysisClient {
 
     /**
      * Returns the raw JSON result; throws on network errors or non-2xx responses.
+     * videoUrl is a presigned GET the service downloads the clip from (Appendix B: the service reads from S3).
      * exercise "AUTO" lets the service detect it; hint is used when detection is unsure.
      */
-    public String analyze(String absoluteVideoPath, String exercise, String hint) {
+    public String analyze(String videoUrl, String exercise, String hint) {
         return http.post().uri("/analyze")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("videoPath", absoluteVideoPath, "exercise", exercise, "hint", hint))
+                .body(Map.of("videoUrl", videoUrl, "exercise", exercise, "hint", hint))
                 .retrieve()
                 .body(String.class);
     }

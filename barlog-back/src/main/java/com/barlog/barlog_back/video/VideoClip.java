@@ -20,9 +20,17 @@ public class VideoClip {
     @JoinColumn(name = "set_id", nullable = false, unique = true)
     private ExerciseSet set;
 
-    /** File name inside the storage directory. */
+    /** Object key in the bucket (S3) or path under the storage directory (local). */
     @Column(name = "storage_key", nullable = false, length = 200)
     private String storageKey;
+
+    /** S3 bucket the object lives in, or "local" (FR-014). */
+    @Column(name = "storage_bucket", length = 63)
+    private String storageBucket;
+
+    /** Clip length reported by the browser when the upload was confirmed (FR-014). */
+    @Column(name = "duration_seconds")
+    private Double durationSeconds;
 
     @Column(name = "original_name", length = 255)
     private String originalName;
@@ -66,6 +74,10 @@ public class VideoClip {
     public void setSet(ExerciseSet set) { this.set = set; }
     public String getStorageKey() { return storageKey; }
     public void setStorageKey(String storageKey) { this.storageKey = storageKey; }
+    public String getStorageBucket() { return storageBucket; }
+    public void setStorageBucket(String storageBucket) { this.storageBucket = storageBucket; }
+    public Double getDurationSeconds() { return durationSeconds; }
+    public void setDurationSeconds(Double durationSeconds) { this.durationSeconds = durationSeconds; }
     public String getOriginalName() { return originalName; }
     public void setOriginalName(String originalName) { this.originalName = originalName; }
     public String getContentType() { return contentType; }

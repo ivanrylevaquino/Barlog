@@ -1,53 +1,34 @@
 package com.barlog.barlog_back.video;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-import org.springframework.web.multipart.MultipartFile;
-
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
 
 /**
- * Private video storage on the API server's disk (outside any web root).
- * Stand-in for the AWS S3 bucket in the SRS (FR-013): swap this class for an S3 implementation later.
+ * Private object storage for set videos. Clients never stream video bytes through the API: they upload with a
+ * presigned PUT URL and play back with a presigned GET URL (FR-013, NFR-006).
+ * <p>
+ * {@link S3VideoStorage} is the real AWS S3 bucket; {@link LocalVideoStorage} mimics the same presigned-URL flow
+ * on the API server's disk for local development and tests.
  */
-@Component
-public class VideoStorage {
+public interface VideoStorage {
 
-    private final Path root;
+    /** Presigned PUT URL valid for this exact content type and size. {@code headers} must be sent with the PUT. */
+    PresignedUpload presignUpload(String key, String contentType, long sizeBytes, Duration ttl);
 
-    public VideoStorage(@Value("${barlog.storage.dir:uploads}") String dir) {
-        this.root = Path.of(dir).toAbsolutePath().normalize();
-        try {
-            Files.createDirectories(root);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Cannot create video storage directory " + root, e);
-        }
-    }
+    /** Presigned GET URL for playback (owner only) or for the analysis service. */
+    String presignDownload(String key, Duration ttl);
 
-    public void save(MultipartFile file, String key) {
-        try (InputStream in = file.getInputStream()) {
-            Files.copy(in, resolve(key), StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not store the video.", e);
-        }
-    }
+    /** What is stored under {@code key}, or empty when nothing was uploaded there (NFR-016). */
+    Optional<StoredObject> head(String key);
 
-    public Path resolve(String key) {
-        Path p = root.resolve(key).normalize();
-        if (!p.startsWith(root)) throw new IllegalArgumentException("Invalid storage key.");
-        return p;
-    }
+    void delete(String key);
 
-    public void delete(String key) {
-        try {
-            Files.deleteIfExists(resolve(key));
-        } catch (IOException ignored) {
-            // A leftover file is harmless; the database row is what the app reads.
-        }
-    }
+    /** Bucket name recorded with each video (FR-014); "local" for disk storage. */
+    String bucket();
+
+    record PresignedUpload(String url, Map<String, String> headers, Instant expiresAt) {}
+
+    record StoredObject(long sizeBytes, String contentType) {}
 }

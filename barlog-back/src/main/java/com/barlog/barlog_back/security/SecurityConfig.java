@@ -65,7 +65,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/google", "/api/auth/login", "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
                 .requestMatchers("/error").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/videos/*/stream").permitAll()   // signed, expiring URL
+                .requestMatchers(HttpMethod.GET, "/api/storage/object").permitAll()   // local presigned URL (signed, expiring)
+                .requestMatchers(HttpMethod.PUT, "/api/storage/object").permitAll()
                 .requestMatchers("/api/dashboard/practitioner").hasRole("PRACTITIONER")
                 .requestMatchers("/api/exercises/**", "/api/sessions/**", "/api/sets/**", "/api/progress/**", "/api/journal/**", "/api/videos/**").hasRole("PRACTITIONER")
                 .requestMatchers("/api/**").authenticated()
