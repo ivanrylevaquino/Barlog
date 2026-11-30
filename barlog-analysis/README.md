@@ -11,6 +11,8 @@ rep count / hold time and plain-English form feedback (SRS FR-015 – FR-020). N
   to work offline on whole clips, per exercise, with structured JSON output.
 
 ## How it works
+0. `fetch.py` downloads the clip from the short-lived presigned URL the API sends (AWS S3 when deployed) into a
+   temp file that is deleted after the analysis. The service never holds storage credentials.
 1. `pose.py` samples the video at ~12 fps and keeps the keypoints of the most prominent person.
 2. `rules.py` picks the body side facing the camera, smooths joint angles, then:
    - **Reps** (PUSH_UP, PULL_UP, SQUAT, DIP): counts a rep each time the driving angle goes from extended to flexed;
@@ -36,6 +38,10 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\uvicorn barlog_analysis.app:app --port 8001
 ```
-`GET /health`, `POST /analyze {"videoPath": "C:/.../clip.mp4", "exercise": "PUSH_UP"}`.
+`GET /health`, `POST /analyze {"videoUrl": "https://...", "exercise": "AUTO" | "PUSH_UP" | ...}`.
+
+To try a clip by hand, serve its folder (`python -m http.server 9000`) and post
+`{"videoUrl": "http://localhost:9000/clip.mp4", "exercise": "AUTO"}`. A URL that cannot be downloaded returns
+`502`, which the API records as `SERVICE_UNAVAILABLE` so the user can press "Analyze again".
 
 Tests (synthetic skeletons, no model needed): `.venv\Scripts\python -m pytest -q tests`

@@ -1,8 +1,9 @@
 """BarLog pose-analysis microservice (SRS FR-015..FR-020).
 
-POST /analyze {"videoPath": "...", "exercise": "AUTO" | "PUSH_UP" | ..., "hint": "PUSH_UP"}
+POST /analyze {"videoUrl": "https://...", "exercise": "AUTO" | "PUSH_UP" | ..., "hint": "PUSH_UP"}
 -> detected exercise, rep count / hold time, form feedback and a skeleton track for playback.
-The Spring Boot API calls this asynchronously after a video upload; failures here never break workout logging.
+The Spring Boot API calls this asynchronously after a video upload, passing a short-lived presigned URL to the
+clip in S3; failures here never break workout logging.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from . import pose
+from . import fetch, pose
 from .detect import detect
 from .rules import SUPPORTED, analyze
 
@@ -23,7 +24,7 @@ app = FastAPI(title="BarLog pose analysis", version="0.2.0")
 
 
 class AnalyzeRequest(BaseModel):
-    videoPath: str
+    videoUrl: str
     exercise: str = "AUTO"
     hint: Optional[str] = None
 
@@ -46,14 +47,20 @@ def analyze_video(req: AnalyzeRequest):
     wanted = req.exercise.upper()
     if wanted != "AUTO" and wanted not in SUPPORTED:
         raise HTTPException(400, f"Unsupported exercise '{req.exercise}'.")
-    if not os.path.isfile(req.videoPath):
-        raise HTTPException(404, "Video file not found.")
     started = time.time()
     try:
-        frames, fps, brightness, size = pose.extract(req.videoPath)
+        path = fetch.download(req.videoUrl)
+    except fetch.DownloadError as e:
+        # Storage problem, not the user's video: 502 lets the API mark it SERVICE_UNAVAILABLE with a retry.
+        log.warning("Download failed: %s", e)
+        raise HTTPException(502, str(e))
+    try:
+        frames, fps, brightness, size = pose.extract(path)
     except ValueError as e:
         return {"status": "FAILED", "failureReason": "DETECTION_FAILED", "overall": "FAILED", "repsDetected": 0,
                 "partialReps": 0, "holdSeconds": None, "summary": str(e), "items": [], "repEvents": [], "metrics": {}}
+    finally:
+        os.unlink(path)
 
     detected, confidence, features = detect(frames)
     if wanted == "AUTO":
@@ -65,5 +72,6 @@ def analyze_video(req: AnalyzeRequest):
                   track=track(frames, size))
     result["metrics"].update(videoFps=round(fps, 2), brightness=round(brightness, 1), detection=features,
                              seconds=round(time.time() - started, 2), model=pose.MODEL_NAME)
-    log.info("Analyzed %s as %s (detected %s @ %.2f): %s", req.videoPath, exercise, detected, confidence, result["summary"])
+    log.info("Analyzed clip as %s (detected %s @ %.2f) in %.1fs: %s", exercise, detected, confidence,
+             result["metrics"]["seconds"], result["summary"])
     return result
