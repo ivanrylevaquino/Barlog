@@ -1,4 +1,15 @@
+---
+title: BarLog Pose Analysis
+sdk: docker
+app_port: 7860
+pinned: false
+short_description: Pretrained pose analysis API for the BarLog workout app
+---
+
 # BarLog pose-analysis service
+
+> The header above configures the Hugging Face Space this folder is deployed to; the Space builds the `Dockerfile`
+> here. See [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md).
 
 Python microservice that reads an uploaded exercise video, runs a **pretrained** pose model on it, and returns
 rep count / hold time and plain-English form feedback (SRS FR-015 – FR-020). No model training is involved.
@@ -34,10 +45,14 @@ Best results: film from the side, whole body in frame, good light. Thresholds li
 ```powershell
 cd barlog-analysis
 python -m venv .venv
-.venv\Scripts\pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.2
+.venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\uvicorn barlog_analysis.app:app --port 8001
 ```
+
+Environment variables: `ANALYSIS_API_KEY` (when set, `/analyze` requires it as the `X-Api-Key` header; `/health`
+stays open for the uptime pinger), `POSE_MODEL`, `POSE_SAMPLE_FPS`, `POSE_MAX_SECONDS`, `ANALYSIS_MAX_MB`.
+
 `GET /health`, `POST /analyze {"videoUrl": "https://...", "exercise": "AUTO" | "PUSH_UP" | ...}`.
 
 To try a clip by hand, serve its folder (`python -m http.server 9000`) and post

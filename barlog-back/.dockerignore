@@ -1,0 +1,6 @@
+target/
+uploads/
+.m2/
+.env
+*.env
+*.log

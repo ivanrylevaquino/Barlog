@@ -1,0 +1,44 @@
+# Render Blueprint for the BarLog API (Dashboard > New > Blueprint > pick this repo).
+# Values marked sync: false are asked for once when the Blueprint is created. See docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: barlog-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerContext: ./barlog-back
+    dockerfilePath: ./barlog-back/Dockerfile
+    healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - barlog-back/**
+    envVars:
+      - key: BARLOG_PRODUCTION
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: VIDEO_STORAGE
+        value: s3
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: CORS_ALLOWED_ORIGIN
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: ANALYSIS_URL
+        sync: false
+      - key: ANALYSIS_API_KEY
+        sync: false
