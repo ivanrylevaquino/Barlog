@@ -1,5 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+
+// Show/hide skeleton is one preference for every player: remembered between visits, and toggling one player
+// (e.g. on Compare) updates the others that are on screen.
+const PREF_KEY = 'barlog.showSkeleton';
+const listeners = new Set();
+let showPref = (() => { try { return localStorage.getItem(PREF_KEY) !== 'off'; } catch { return true; } })();
+
+export function useShowSkeleton() {
+  const show = useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, () => showPref);
+  const setShow = (value) => {
+    showPref = value;
+    try { localStorage.setItem(PREF_KEY, value ? 'on' : 'off'); } catch { /* private mode: keep it for this visit */ }
+    listeners.forEach((l) => l());
+  };
+  return [show, setShow];
+}
 
 // COCO-17 skeleton connections (pose model keypoint order).
 const BONES = [[5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [0, 5], [0, 6]];
@@ -18,11 +34,12 @@ function frameAt(frames, t) {
 /**
  * Video with the detected skeleton drawn on top, plus a live rep counter / hold timer and the form tip
  * for the current moment. Works without analysis too (plain video).
+ * videoRef (optional) receives the <video> element, e.g. so Compare can play both clips together.
  */
-export default function SkeletonPlayer({ src, analysis }) {
+export default function SkeletonPlayer({ src, analysis, videoRef }) {
   const video = useRef();
   const canvas = useRef();
-  const [show, setShow] = useState(true);
+  const [show, setShow] = useShowSkeleton();
   const [now, setNow] = useState(0);
   const track = analysis?.track;
 
@@ -72,7 +89,7 @@ export default function SkeletonPlayer({ src, analysis }) {
 
   return (
     <div className="skel">
-      <video ref={video} src={src} controls playsInline preload="metadata" />
+      <video ref={(el) => { video.current = el; if (videoRef) videoRef.current = el; }} src={src} controls playsInline preload="metadata" />
       <canvas ref={canvas} aria-hidden="true" />
       {analysis?.status === 'COMPLETED' && (
         <div className="skel-badge">
