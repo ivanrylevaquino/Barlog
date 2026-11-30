@@ -1,13 +1,12 @@
 // ─────────────────────────────────────────────────────────────
 // The ONE place the UI talks to a backend.
-// Every page calls `api.something()`. Set VITE_USE_MOCK=false in .env
-// and the `real` object below is used instead of the fake data.
-// Endpoint paths are suggestions: rename them to match your controllers.
+// Every page calls `api.something()`. The `real` object below talks to the Spring Boot API;
+// set VITE_USE_MOCK=true only to work on the UI with in-memory fake data (never in a deployment).
 // ─────────────────────────────────────────────────────────────
 import * as mock from './mock';
 import { videoDuration } from '../utils';
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
 async function http(path, { method = 'GET', body } = {}) {
