@@ -139,6 +139,16 @@ AWS_SECRET_ACCESS_KEY=<secret key>
 `s3:ListBucket` lets S3 answer "not found" (instead of "access denied") when a video is confirmed before it finished
 uploading.
 
+## Scripts
+Python 3.10+, standard library only (Linux, macOS, Windows). Run them from the repo root.
+
+| Command | What it does |
+|---|---|
+| `python scripts/run_local.py` | Starts the pose service (:8001), API (:8080) and web app (:5173) with prefixed output, waits until each is healthy, then prints the URL. Ctrl+C stops all of them; if one crashes, the others are stopped too. Loads the repo-root `.env` for the API. `--no-analysis`, `--no-api`, `--no-web` skip a part |
+| `python scripts/api_smoke_test.py --token <JWT>` | End-to-end checks against a running API: health, JWT required, login, catalogue, session rules, set validation, ownership (404), progress, and with `--video clip.mp4` the presigned upload, pose analysis and playback. Cleans up after itself unless `--keep`. Use `--email/--password` for a password account, or get a JWT from the browser console with `localStorage.getItem('barlog.token')`. `--api` targets a deployed API |
+| `python scripts/analyze_videos.py ~/Videos/clips` | Sends every clip in a folder straight to the local pose service and prints the detected exercise, reps or hold time, and feedback per clip (`--exercise`, `--json results.json`) |
+| `python scripts/run_tests.py` | Runs the backend tests, the pose-service tests and the web build, then prints a summary (`api`, `pose`, `web` to pick) |
+
 ## Deployment
 BarLog runs on free tiers: Vercel (web), Render (API, Docker), Hugging Face Spaces (pose service, Docker),
 Supabase (database) and AWS S3 (videos), with UptimeRobot keeping everything awake. Step-by-step guide:
