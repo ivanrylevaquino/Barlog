@@ -6,6 +6,8 @@ IT342 Project — User Accounts and Authentication (Increments 1 & 2) and Workou
 - **Frontend:** React (Vite), React Router, `@react-oauth/google`, Recharts, Lucide React
 - **Backend:** Spring Boot 3.3, Spring Security, Spring Data JPA, Java 17+
 - **Database:** PostgreSQL (hosted on Supabase; H2 in-memory for `test` profile)
+- **Video storage:** AWS S3, private bucket, presigned upload/playback URLs (AWS SDK for Java v2)
+- **Pose analysis:** Python, FastAPI, pretrained Ultralytics YOLO pose model (`barlog-analysis`)
 - **Auth:** Google OAuth 2.0 (ID token), Email + Password (BCrypt), and JWT (HS256, 24h)
 
 ## Authentication & Account Features
@@ -86,9 +88,56 @@ python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\uvicorn barlog_analysis.app:app --port 8001
 ```
-The backend calls it at `ANALYSIS_URL` (default `http://localhost:8001`). Uploaded videos are stored under
-`barlog-back/uploads/` (`VIDEO_STORAGE_DIR`), so both services must run on the same machine. If the service is down,
-uploads still succeed and the video is marked `SERVICE_UNAVAILABLE` until you click "Analyze again".
+The backend calls it at `ANALYSIS_URL` (default `http://localhost:8001`) and passes a short-lived presigned URL to the
+clip, so the service can run on a different machine than the API. If the service is down, uploads still succeed and the
+video is marked `SERVICE_UNAVAILABLE` until you click "Analyze again".
+
+### 5. Video storage (AWS S3)
+Videos never pass through the API. The browser asks the API for a **presigned PUT URL** (bound to the file's type and
+size, valid 15 minutes), uploads straight to S3, then confirms; the API checks the object exists before linking it to
+the set. Playback and the analysis service use **presigned GET URLs** (playback URLs expire after 15 minutes).
+
+- **Local development** needs nothing: `VIDEO_STORAGE=local` (the default) keeps files under `barlog-back/uploads/`
+  and issues the same kind of signed URLs from the API itself.
+- **S3** (deployment): set these in `barlog-back/.env` or the host's environment:
+
+```env
+VIDEO_STORAGE=s3
+S3_BUCKET=<your-bucket>
+AWS_REGION=<bucket-region, e.g. ap-southeast-1>
+AWS_ACCESS_KEY_ID=<access key of the IAM user below>
+AWS_SECRET_ACCESS_KEY=<secret key>
+```
+
+1. Create the bucket with **Block all public access** left on. Nothing in it is ever public.
+2. Bucket → Permissions → **CORS**, so the browser can PUT to it (add your deployed web origin):
+
+```json
+[
+  {
+    "AllowedOrigins": ["http://localhost:5173", "https://<your-web-app-domain>"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["content-type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+3. Create an IAM user for the API with only this policy, then create an access key for it:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::<your-bucket>/videos/*" },
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::<your-bucket>" }
+  ]
+}
+```
+`s3:ListBucket` lets S3 answer "not found" (instead of "access denied") when a video is confirmed before it finished
+uploading.
 
 ## API Endpoints
 | Method | Path | Auth | Description |
@@ -115,16 +164,16 @@ uploads still succeed and the video is marked `SERVICE_UNAVAILABLE` until you cl
 | `GET` | `/api/sets/{id}` | `ROLE_PRACTITIONER` | Get one set |
 | `PATCH` | `/api/sets/{id}` | `ROLE_PRACTITIONER` | Edit a set |
 | `DELETE` | `/api/sets/{id}` | `ROLE_PRACTITIONER` | Delete a set (remaining sets are renumbered) |
+| `GET` | `/api/sets?hasVideo=true` | `ROLE_PRACTITIONER` | Own sets that have an analyzed video, for Compare (FR-027) |
 | `GET` | `/api/progress?range=7\|30\|90\|all&exerciseId=` | `ROLE_PRACTITIONER` | Volume, max reps and session count per day (FR-021..023) |
-
 | `GET` | `/api/journal` | `ROLE_PRACTITIONER` | All post-session journal entries, newest first |
 | `GET` | `/api/sessions/{id}/journal` | `ROLE_PRACTITIONER` | The journal entry for a session, or `204` if none |
 | `PUT` | `/api/sessions/{id}/journal` | `ROLE_PRACTITIONER` | Write or update "How do you feel after this session?" (mood, energy, tags, text); session must be finished |
 | `DELETE` | `/api/sessions/{id}/journal` | `ROLE_PRACTITIONER` | Delete the journal entry |
-
-| `POST` | `/api/sets/{id}/video` | `ROLE_PRACTITIONER` | Upload a set video (multipart `file`; MP4/MOV/WebM, max 100 MB); pose analysis starts in the background |
+| `POST` | `/api/sets/{id}/video/upload-url` | `ROLE_PRACTITIONER` | Validate type (MP4/MOV/WebM) and size (max 100 MB), return a presigned PUT URL valid 15 minutes (FR-012, FR-013) |
+| `POST` | `/api/sets/{id}/video/confirm` | `ROLE_PRACTITIONER` | After the PUT: check the object exists, link it to the set (replacing any previous video) and start pose analysis; `202` (FR-014, FR-015) |
 | `POST` | `/api/videos/{id}/reanalyze` | `ROLE_PRACTITIONER` | Run the analysis again (e.g. after the analysis service was offline) |
-| `GET` | `/api/videos/{id}/stream?exp=&sig=` | Signed URL | Video playback; URLs are signed and expire after 15 minutes |
+| `PUT`/`GET` | `/api/storage/object?key=&exp=&sig=` | Signed URL | Local storage only: the presigned upload/playback URLs when `VIDEO_STORAGE=local` |
 
 All workout and journal endpoints are scoped to the signed-in user; another user's session or set id returns `404`.
 

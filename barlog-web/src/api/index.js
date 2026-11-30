@@ -5,11 +5,12 @@
 // Endpoint paths are suggestions: rename them to match your controllers.
 // ─────────────────────────────────────────────────────────────
 import * as mock from './mock';
+import { videoDuration } from '../utils';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 const BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
-async function http(path, { method = 'GET', body, form } = {}) {
+async function http(path, { method = 'GET', body } = {}) {
   const token = localStorage.getItem('barlog.token');
   const res = await fetch(BASE + path, {
     method,
@@ -17,7 +18,7 @@ async function http(path, { method = 'GET', body, form } = {}) {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: form || (body ? JSON.stringify(body) : undefined),
+    body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/me/password')) {
     localStorage.removeItem('barlog.token');
@@ -76,14 +77,29 @@ const real = {
   saveJournal: (sessionId, entry) => http(`/sessions/${sessionId}/journal`, { method: 'PUT', body: entry }),
   deleteJournal: (sessionId) => http(`/sessions/${sessionId}/journal`, { method: 'DELETE' }),
 
-  // Video upload (FR-010..014) has no backend yet; the UI hides the upload box while this is false.
+  // Set to false to hide the video upload box on Set Detail.
   videoUploadEnabled: true,
 
-  // FR-011..015: upload the clip; the backend stores it and starts pose analysis in the background.
-  uploadVideo(setId, file) {
-    const form = new FormData();
-    form.append('file', file);
-    return http(`/sets/${setId}/video`, { method: 'POST', form });
+  // FR-012..015: 1) the API validates the file and returns a presigned PUT,
+  // 2) the browser uploads straight to S3 (video bytes never go through the API),
+  // 3) confirm, so the API checks the object landed and starts pose analysis in the background.
+  async uploadVideo(setId, file) {
+    const ticket = await http(`/sets/${setId}/video/upload-url`, {
+      method: 'POST',
+      body: { fileName: file.name, contentType: file.type, sizeBytes: file.size },
+    });
+    const duration = videoDuration(file); // read while the upload runs
+    let put;
+    try {
+      put = await fetch(ticket.uploadUrl, { method: 'PUT', headers: ticket.headers, body: file });
+    } catch {
+      throw new Error('Could not reach video storage. Check your connection and try again.');
+    }
+    if (!put.ok) throw new Error('Uploading the video failed. Try again.');
+    return http(`/sets/${setId}/video/confirm`, {
+      method: 'POST',
+      body: { key: ticket.key, fileName: file.name, durationSeconds: await duration },
+    });
   },
   reanalyzeVideo: (videoId) => http(`/videos/${videoId}/reanalyze`, { method: 'POST' }),
 

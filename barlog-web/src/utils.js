@@ -18,6 +18,26 @@ export function validateVideo(file) {
   return '';
 }
 
+// FR-014: clip length in seconds from the file's metadata, or null if the browser cannot read it.
+export function videoDuration(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement('video');
+    let settled = false;
+    const done = (d) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(d) && d > 0 ? Math.round(d * 10) / 10 : null);
+    };
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => done(v.duration);
+    v.onerror = () => done(null);
+    setTimeout(() => done(null), 5000);
+    v.src = url;
+  });
+}
+
 export const PROGRESSIONS = {
   PUSH_UP: ['Incline', 'Standard', 'Diamond', 'Archer'],
   PULL_UP: ['Negative', 'Assisted', 'Strict', 'Weighted'],
