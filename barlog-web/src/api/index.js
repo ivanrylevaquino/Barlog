@@ -19,7 +19,7 @@ async function http(path, { method = 'GET', body } = {}) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/me/password')) {
+  if (res.status === 401 && !['/auth/login', '/auth/google', '/auth/me/password'].some((p) => path.startsWith(p))) {
     localStorage.removeItem('barlog.token');
     window.location.href = '/login';
   }
