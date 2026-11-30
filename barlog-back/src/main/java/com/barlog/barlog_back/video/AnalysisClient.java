@@ -8,18 +8,24 @@ import org.springframework.web.client.RestClient;
 
 import java.util.Map;
 
-/** HTTP client for the Python pose-analysis microservice (barlog-analysis, FR-015). */
+/**
+ * HTTP client for the Python pose-analysis microservice (barlog-analysis, FR-015). When an API key is configured it
+ * is sent as X-Api-Key, so only this API can use the publicly hosted service.
+ */
 @Component
 public class AnalysisClient {
 
     private final RestClient http;
 
     public AnalysisClient(@Value("${barlog.analysis.url:http://localhost:8001}") String baseUrl,
-                          @Value("${barlog.analysis.timeout-ms:300000}") int timeoutMs) {
+                          @Value("${barlog.analysis.timeout-ms:300000}") int timeoutMs,
+                          @Value("${barlog.analysis.api-key:}") String apiKey) {
         SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
-        f.setConnectTimeout(3000);
+        f.setConnectTimeout(10000);
         f.setReadTimeout(timeoutMs);
-        this.http = RestClient.builder().baseUrl(baseUrl).requestFactory(f).build();
+        RestClient.Builder b = RestClient.builder().baseUrl(baseUrl).requestFactory(f);
+        if (!apiKey.isBlank()) b.defaultHeader("X-Api-Key", apiKey);
+        this.http = b.build();
     }
 
     /**

@@ -14,11 +14,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.ResourceAccessException;
 
 import java.net.URI;
 import java.util.Map;
@@ -218,6 +222,27 @@ class VideoControllerIntegrationTest {
         when(analysis.analyze(anyString(), anyString(), anyString())).thenReturn(RESULT);
         body(as(tokenA, post("/api/videos/" + v.get("id").asText() + "/reanalyze")), 202);
         waitForVideo(setId, "COMPLETED");
+    }
+
+    @Test
+    void analysisIsRetriedWhileTheServiceWakesUp() throws Exception {
+        when(analysis.analyze(anyString(), anyString(), anyString()))
+                .thenThrow(new ResourceAccessException("Connection refused"))
+                .thenReturn(RESULT);
+        String setId = newSet(tokenA);
+        upload(setId);
+        waitForVideo(setId, "COMPLETED");
+        verify(analysis, times(2)).analyze(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void clientErrorsFromTheServiceAreNotRetried() throws Exception {
+        when(analysis.analyze(anyString(), anyString(), anyString())).thenThrow(HttpClientErrorException.create(
+                HttpStatus.UNAUTHORIZED, "Unauthorized", HttpHeaders.EMPTY, "{\"detail\":\"bad key\"}".getBytes(), null));
+        String setId = newSet(tokenA);
+        upload(setId);
+        assertEquals("SERVICE_UNAVAILABLE", waitForVideo(setId, "FAILED").get("analysis").get("failureReason").asText());
+        verify(analysis, times(1)).analyze(anyString(), anyString(), anyString());
     }
 
     @Test
