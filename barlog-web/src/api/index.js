@@ -56,7 +56,8 @@ const real = {
   getExercises: () => http('/exercises'),
 
   // FR-005
-  listSessions: () => http('/sessions'),
+  // Paginated, newest first -> { items, page, size, totalItems, totalPages, hasNext }
+  listSessions: (page = 0, size = 20) => http(`/sessions?page=${page}&size=${size}`),
   getActiveSession: () => http('/sessions/active'), // null (204) when no workout is in progress
   getSession: (id) => http(`/sessions/${id}`),
   createSession: ({ notes }) => http('/sessions', { method: 'POST', body: { notes } }),

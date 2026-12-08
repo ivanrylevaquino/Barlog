@@ -8,7 +8,11 @@ import { Empty, StatusPill } from '../components/ui.jsx';
 export default function Dashboard() {
   const { user } = useAuth();
   const [sessions, setSessions] = useState(null);
-  useEffect(() => { api.listSessions().then(setSessions); }, []);
+  const [error, setError] = useState('');
+  // The newest 50 sessions cover this week's stats and the recent list.
+  useEffect(() => {
+    api.listSessions(0, 50).then((p) => setSessions(p.items)).catch((e) => { setSessions([]); setError(e.message || 'Could not load your sessions.'); });
+  }, []);
 
   const weekAgo = Date.now() - 7 * 864e5;
   const week = (sessions || []).filter((s) => new Date(s.date) > weekAgo);
@@ -36,6 +40,7 @@ export default function Dashboard() {
           <h2>Recent sessions</h2>
           <Link to="/history" className="small">See all</Link>
         </div>
+        {error && <p className="error">{error}</p>}
         {!sessions ? <p className="muted">Loading…</p> : sessions.length === 0 ? (
           <Empty title="No sessions yet" text="Log your first workout to see it here." to="/workout" action="Start workout" />
         ) : (
