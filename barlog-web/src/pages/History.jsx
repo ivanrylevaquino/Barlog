@@ -14,13 +14,27 @@ export default function History() {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null); // { id, notes } while a session's notes are being edited (FR-005)
   const [savingNotes, setSavingNotes] = useState(false);
-  useEffect(() => { api.listSessions().then(setSessions).catch((e) => setError(e.message || 'Could not load history.')); }, []);
+  const [paging, setPaging] = useState({ page: 0, hasNext: false, total: 0 });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const load = async (page) => {
+    const p = await api.listSessions(page);
+    setSessions((prev) => (page === 0 || !prev ? p.items : [...prev, ...p.items]));
+    setPaging({ page: p.page, hasNext: p.hasNext, total: p.totalItems });
+  };
+  useEffect(() => { load(0).catch((e) => setError(e.message || 'Could not load history.')); }, []);
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try { await load(paging.page + 1); }
+    catch (e) { setError(e.message || 'Could not load more sessions.'); }
+    finally { setLoadingMore(false); }
+  };
 
   const remove = async (s) => {
     if (!window.confirm('Delete this whole session and all of its sets? This cannot be undone.')) return;
     try {
       await api.deleteSession(s.id);
       setSessions(sessions.filter((x) => x.id !== s.id));
+      setPaging((p) => ({ ...p, total: p.total - 1 }));
     } catch (e) { setError(e.message || 'Could not delete the session.'); }
   };
 
@@ -92,6 +106,12 @@ export default function History() {
               </div>
             </section>
           ))}
+          {paging.hasNext && (
+            <div className="row" style={{ justifyContent: 'center', gap: 12 }}>
+              <span className="muted small">Showing {sessions.length} of {paging.total} sessions{q ? ' (search covers the loaded ones)' : ''}</span>
+              <button className="btn" onClick={loadMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more'}</button>
+            </div>
+          )}
         </div>
       )}
     </div>

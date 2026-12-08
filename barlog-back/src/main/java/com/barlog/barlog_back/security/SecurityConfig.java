@@ -82,6 +82,10 @@ public class SecurityConfig {
         CorsConfiguration cfg = new CorsConfiguration();
         for (String o : corsOrigin.split(",")) {
             String t = o.trim();
+            if (t.contains("*")) {
+                // Credentials (the JWT header) must never be shared with any origin: list the exact frontend URL(s)
+                throw new IllegalStateException("CORS_ALLOWED_ORIGIN must list exact origins, not '" + t + "'.");
+            }
             if (!t.isEmpty()) cfg.addAllowedOrigin(t);
         }
         if (cfg.getAllowedOrigins() == null || cfg.getAllowedOrigins().isEmpty()) {

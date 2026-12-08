@@ -139,6 +139,39 @@ AWS_SECRET_ACCESS_KEY=<secret key>
 `s3:ListBucket` lets S3 answer "not found" (instead of "access denied") when a video is confirmed before it finished
 uploading.
 
+## Running the Backend Tests
+The backend tests are JUnit 5 + Spring Boot Test (MockMvc) and run against an **in-memory H2 database** with the `test` profile. They need no `.env`, no Supabase, no AWS account and no running pose service: S3 presigning runs offline with fake credentials, and the pose service is mocked.
+
+**Requirements:** JDK 17 or newer (tested on 17, 21 and 27). Maven is not needed; the wrapper downloads it.
+
+```bash
+cd barlog-back
+./mvnw test                 # Linux / macOS
+mvnw.cmd test               # Windows
+```
+
+Expected result: `Tests run: 53, Failures: 0, Errors: 0, Skipped: 0` and `BUILD SUCCESS`.
+
+Run one class or one test:
+```bash
+./mvnw test -Dtest=CoreFeatureTest
+./mvnw test -Dtest=CoreFeatureTest#getSessions_noToken_returns401
+```
+
+| Test class (`barlog-back/src/test/java/com/barlog/barlog_back/`) | Covers |
+|---|---|
+| `workout/CoreFeatureTest` | Core feature rules, one per test: valid requests (201), validation (400), no or tampered token (401), another user's records (404), business rules (409) |
+| `workout/WorkoutControllerIntegrationTest` | Full workout flow, per-set reps and holds, progress filters, pagination, ownership |
+| `video/VideoControllerIntegrationTest` | Presigned upload → confirm → analysis → playback → delete; pose service down, waking up or rejecting the request |
+| `video/StorageFailureIntegrationTest` | Video storage (S3) unavailable returns a 503 JSON message and leaves the set untouched |
+| `video/S3VideoStorageTest` | Presigned URLs are private, short-lived and bound to type and size; slow or unreachable S3 times out with a 503 |
+| `shared/ErrorResponseIntegrationTest` | Unknown endpoint 404, wrong method 405, malformed JSON 400, no internals in error bodies |
+| `auth/AuthServiceTest`, `security/JwtTokenProviderTest` | Password login, BCrypt, JWT signing, expiry and revocation |
+| `journal/JournalControllerIntegrationTest` | Post-session journal CRUD and ownership |
+| `shared/ProductionConfigCheckTest`, `shared/HealthControllerIntegrationTest` | Production refuses unsafe config; public health check |
+
+Reports are written to `barlog-back/target/surefire-reports/`. `python scripts/run_tests.py` runs these together with the pose-service tests and the web build.
+
 ## Scripts
 Python 3.10+, standard library only (Linux, macOS, Windows). Run them from the repo root.
 
@@ -170,7 +203,7 @@ Supabase (database) and AWS S3 (videos), with UptimeRobot keeping everything awa
 | `GET` | `/api/dashboard/practitioner` | `ROLE_PRACTITIONER` | Practitioner dashboard |
 | `GET` | `/api/health` | Public | Health check (also queries the database); used by the uptime pinger |
 | `GET` | `/api/exercises` | `ROLE_PRACTITIONER` | Predefined exercise catalogue with progression stages (FR-006) |
-| `GET` | `/api/sessions` | `ROLE_PRACTITIONER` | List own workout sessions with sets, newest first (FR-025) |
+| `GET` | `/api/sessions?page=0&size=20` | `ROLE_PRACTITIONER` | Own workout sessions with sets, newest first, paginated (`size` 1–100; returns `items`, `page`, `size`, `totalItems`, `totalPages`, `hasNext`) (FR-025) |
 | `GET` | `/api/sessions/active` | `ROLE_PRACTITIONER` | The unfinished session, or `204` if none |
 | `POST` | `/api/sessions` | `ROLE_PRACTITIONER` | Start a workout session (FR-005) |
 | `GET` | `/api/sessions/{id}` | `ROLE_PRACTITIONER` | Get one session with its sets |
