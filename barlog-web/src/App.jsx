@@ -11,6 +11,7 @@ import Compare from './pages/Compare.jsx';
 import Profile from './pages/Profile.jsx';
 import Journal from './pages/Journal.jsx';
 import JournalEntry from './pages/JournalEntry.jsx';
+import NotFound from './pages/NotFound.jsx';
 
 function Protected({ children }) {
   const { user, ready } = useAuth();
@@ -33,7 +34,7 @@ export default function App() {
         <Route path="compare" element={<Compare />} />
         <Route path="profile" element={<Profile />} />
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }
