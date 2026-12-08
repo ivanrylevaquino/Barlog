@@ -51,4 +51,28 @@ class S3VideoStorageTest {
     void missingBucketFailsFast() {
         assertThrows(IllegalStateException.class, () -> new S3VideoStorage(" ", "ap-southeast-1", "", "", ""));
     }
+
+    /** A server that accepts the connection and then never answers, like a hung S3 endpoint. */
+    @Test
+    void slowStorage_timesOutWith503InsteadOfHanging() throws Exception {
+        try (java.net.ServerSocket silent = new java.net.ServerSocket(0)) {
+            Thread accept = new Thread(() -> { try { while (true) silent.accept(); } catch (Exception ignored) { } });
+            accept.setDaemon(true);
+            accept.start();
+            S3VideoStorage slow = new S3VideoStorage("barlog-test-bucket", "ap-southeast-1", "AKIAEXAMPLEEXAMPLE00",
+                    "example-secret-key-example-secret-key00", "http://127.0.0.1:" + silent.getLocalPort(), 500, 1000);
+            long start = System.nanoTime();
+            var ex = assertThrows(com.barlog.barlog_back.shared.ServiceUnavailableException.class, () -> slow.head("videos/u/s/clip.mp4"));
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            assertEquals("Video storage is unavailable right now. Try again in a minute.", ex.getMessage());
+            assertTrue(ms < 5000, "gave up after " + ms + " ms");
+        }
+    }
+
+    @Test
+    void unreachableStorage_returnsServiceUnavailable() {
+        S3VideoStorage down = new S3VideoStorage("barlog-test-bucket", "ap-southeast-1", "AKIAEXAMPLEEXAMPLE00",
+                "example-secret-key-example-secret-key00", "http://127.0.0.1:1", 500, 1000);
+        assertThrows(com.barlog.barlog_back.shared.ServiceUnavailableException.class, () -> down.head("videos/u/s/clip.mp4"));
+    }
 }

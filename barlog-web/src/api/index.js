@@ -9,16 +9,28 @@ import { videoDuration } from '../utils';
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const BASE = import.meta.env.VITE_API_URL || '/api/v1';
 
+const TIMEOUT_MS = 30000;
+
 async function http(path, { method = 'GET', body } = {}) {
   const token = localStorage.getItem('barlog.token');
-  const res = await fetch(BASE + path, {
-    method,
-    headers: {
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(BASE + path, {
+      method,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(TIMEOUT_MS), // never leave a page spinning on a hung request
+    });
+  } catch (e) {
+    const err = new Error(e?.name === 'TimeoutError'
+      ? 'The server is taking too long to answer. Try again in a moment.'
+      : 'Cannot reach the BarLog server. Check your connection and try again.');
+    err.status = 0;
+    throw err;
+  }
   if (res.status === 401 && !['/auth/login', '/auth/google', '/auth/me/password'].some((p) => path.startsWith(p))) {
     localStorage.removeItem('barlog.token');
     window.location.href = '/login';
@@ -26,7 +38,10 @@ async function http(path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     const text = await res.text();
     let message = text;
-    try { message = JSON.parse(text).message || text; } catch { /* plain-text body */ }
+    try { message = JSON.parse(text).message || text; } catch {
+      // Not our JSON (e.g. a hosting proxy's HTML error page): don't show raw markup to the user
+      if (res.status >= 500 || text.trimStart().startsWith('<')) message = 'The server is unavailable right now. Try again in a moment.';
+    }
     const err = new Error(message || `Request failed (${res.status})`);
     err.status = res.status;
     throw err;

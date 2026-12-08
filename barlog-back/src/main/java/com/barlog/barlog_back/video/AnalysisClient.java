@@ -18,11 +18,12 @@ public class AnalysisClient {
     private final RestClient http;
 
     public AnalysisClient(@Value("${barlog.analysis.url:http://localhost:8001}") String baseUrl,
+                          @Value("${barlog.analysis.connect-timeout-ms:10000}") int connectTimeoutMs,
                           @Value("${barlog.analysis.timeout-ms:300000}") int timeoutMs,
                           @Value("${barlog.analysis.api-key:}") String apiKey) {
         SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
-        f.setConnectTimeout(10000);
-        f.setReadTimeout(timeoutMs);
+        f.setConnectTimeout(connectTimeoutMs);   // the service is down or asleep
+        f.setReadTimeout(timeoutMs);             // analysis of a long clip takes minutes, so this one is generous
         RestClient.Builder b = RestClient.builder().baseUrl(baseUrl).requestFactory(f);
         if (!apiKey.isBlank()) b.defaultHeader("X-Api-Key", apiKey);
         this.http = b.build();

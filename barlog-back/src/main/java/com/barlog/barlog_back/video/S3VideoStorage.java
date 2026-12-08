@@ -3,6 +3,7 @@ package com.barlog.barlog_back.video;
 import com.barlog.barlog_back.shared.ServiceUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -45,11 +46,19 @@ public class S3VideoStorage implements VideoStorage {
     private final S3Client s3;
     private final S3Presigner presigner;
 
+    /** Defaults used by tests: 5 s to connect, 30 s for a whole S3 call. */
+    public S3VideoStorage(String bucket, String region, String accessKey, String secretKey, String endpoint) {
+        this(bucket, region, accessKey, secretKey, endpoint, 5000, 30000);
+    }
+
+    @Autowired
     public S3VideoStorage(@Value("${barlog.s3.bucket}") String bucket,
                           @Value("${barlog.s3.region}") String region,
                           @Value("${barlog.s3.access-key:}") String accessKey,
                           @Value("${barlog.s3.secret-key:}") String secretKey,
-                          @Value("${barlog.s3.endpoint:}") String endpoint) {
+                          @Value("${barlog.s3.endpoint:}") String endpoint,
+                          @Value("${barlog.s3.connect-timeout-ms:5000}") int connectTimeoutMs,
+                          @Value("${barlog.s3.call-timeout-ms:30000}") int callTimeoutMs) {
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalStateException("barlog.storage.type=s3 needs S3_BUCKET to be set.");
         }
@@ -59,8 +68,11 @@ public class S3VideoStorage implements VideoStorage {
                 : StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey));
         Region r = Region.of(region);
 
+        // Timeouts on every S3 call, so a slow or unreachable S3 fails fast with a 503 instead of hanging a request
+        Duration connect = Duration.ofMillis(connectTimeoutMs), call = Duration.ofMillis(callTimeoutMs);
         var client = S3Client.builder().region(r).credentialsProvider(credentials)
-                .httpClientBuilder(UrlConnectionHttpClient.builder());
+                .httpClientBuilder(UrlConnectionHttpClient.builder().connectionTimeout(connect).socketTimeout(call))
+                .overrideConfiguration(o -> o.apiCallAttemptTimeout(call).apiCallTimeout(call.multipliedBy(2)));
         var pre = S3Presigner.builder().region(r).credentialsProvider(credentials);
         if (!endpoint.isBlank()) {   // optional S3-compatible endpoint
             client.endpointOverride(URI.create(endpoint)).forcePathStyle(true);
@@ -137,7 +149,7 @@ public class S3VideoStorage implements VideoStorage {
         try {
             return call.get();
         } catch (SdkException e) {
-            log.error("S3 request failed: {}", e.getMessage());
+            log.error("S3 request to bucket {} failed: {} ({})", bucket, e.getMessage(), e.getClass().getSimpleName());
             throw new ServiceUnavailableException("Video storage is unavailable right now. Try again in a minute.", e);
         }
     }
