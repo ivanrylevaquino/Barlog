@@ -1,6 +1,7 @@
 package com.barlog.barlog_back.workout;
 
 import com.barlog.barlog_back.security.UserPrincipal;
+import com.barlog.barlog_back.shared.PageDto;
 import com.barlog.barlog_back.workout.WorkoutDtos.*;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -30,10 +31,12 @@ public class WorkoutController {
         return service.listExercises();
     }
 
-    // FR-005, FR-025
+    // FR-005, FR-025: paginated, newest first (?page=0&size=20, size at most 100)
     @GetMapping("/sessions")
-    public List<SessionDto> sessions(@AuthenticationPrincipal UserPrincipal me) {
-        return service.listSessions(me.getUserId());
+    public PageDto<SessionDto> sessions(@AuthenticationPrincipal UserPrincipal me,
+                                        @RequestParam(defaultValue = "0") int page,
+                                        @RequestParam(defaultValue = "" + PageDto.DEFAULT_SIZE) int size) {
+        return service.listSessions(me.getUserId(), page, size);
     }
 
     @GetMapping("/sessions/active")

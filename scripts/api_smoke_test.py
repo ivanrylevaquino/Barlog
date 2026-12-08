@@ -185,9 +185,12 @@ def main() -> int:
             run_video(api, set_id, Path(args.video).expanduser(), args.timeout)
 
         section("History and progress (FR-021..FR-025)")
-        status, sessions = api.call("GET", "/sessions")
+        status, page = api.call("GET", "/sessions?page=0&size=100")
+        sessions = page["items"] if status == 200 else []
         check(status == 200 and any(x["id"] == sid for x in sessions), "GET /sessions lists the workout",
-              f"{len(sessions) if status == 200 else '?'} sessions")
+              f"{page['totalItems'] if status == 200 else '?'} sessions")
+        status, _ = api.call("GET", "/sessions?size=500")
+        check(status == 400, "rejects a page size over 100", f"HTTP {status}")
         status, prog = api.call("GET", "/progress?range=all")
         check(status == 200 and prog["totals"]["volume"] > 0, "GET /progress?range=all has volume",
               f"totals {prog.get('totals') if status == 200 else msg(prog)}")
