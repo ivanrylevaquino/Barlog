@@ -21,20 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 
 
-def java_major() -> int:
-    try:
-        out = subprocess.run(["java", "-version"], capture_output=True, text=True).stderr
-        m = re.search(r'version "(\d+)', out)
-        return int(m.group(1)) if m else 0
-    except OSError:
-        return 0
-
-
 def api() -> list[str]:
-    cmd = [str(ROOT / "barlog-back" / ("mvnw.cmd" if WINDOWS else "mvnw")), "-B", "-q", "test"]
-    if java_major() >= 25:   # Mockito's Byte Buddy needs this flag on new JDKs
-        cmd.append("-DargLine=-Dnet.bytebuddy.experimental=true")
-    return cmd
+    # pom.xml already sets the Byte Buddy flag new JDKs need (ISS-02), so no extra arguments
+    return [str(ROOT / "barlog-back" / ("mvnw.cmd" if WINDOWS else "mvnw")), "-B", "-q", "test"]
 
 
 def pose() -> list[str]:
