@@ -23,6 +23,8 @@
         <jjwt.version>0.12.5</jjwt.version>
         <google-api-client.version>2.2.0</google-api-client.version>
         <awssdk.version>2.30.38</awssdk.version>
+        <!-- Let Mockito's Byte Buddy run on JDKs newer than it officially supports (Java 25+), so a plain ./mvnw test works (ISS-02) -->
+        <argLine>-Dnet.bytebuddy.experimental=true</argLine>
     </properties>
 
     <dependencyManagement>
