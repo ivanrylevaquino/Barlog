@@ -99,7 +99,7 @@ class JournalControllerIntegrationTest {
                 .andExpect(jsonPath("$[0].tags.length()").value(0));
 
         // mood shows up on the session for the History page
-        mvc.perform(as(tokenA, get("/api/sessions"))).andExpect(jsonPath("$[0].mood").value("GREAT"));
+        mvc.perform(as(tokenA, get("/api/sessions"))).andExpect(jsonPath("$.items[0].mood").value("GREAT"));
 
         body(as(tokenA, delete("/api/sessions/" + sid + "/journal")), 204);
         body(as(tokenA, get("/api/sessions/" + sid + "/journal")), 204);

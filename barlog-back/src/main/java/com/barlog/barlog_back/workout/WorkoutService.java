@@ -8,7 +8,10 @@ import com.barlog.barlog_back.journal.Mood;
 import com.barlog.barlog_back.video.VideoService;
 import com.barlog.barlog_back.video.VideoStatus;
 import com.barlog.barlog_back.shared.BusinessRuleException;
+import com.barlog.barlog_back.shared.PageDto;
 import com.barlog.barlog_back.shared.ResourceNotFoundException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import com.barlog.barlog_back.workout.WorkoutDtos.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,14 +64,16 @@ public class WorkoutService {
     // ── Sessions (FR-005, FR-025) ─────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public List<SessionDto> listSessions(UUID userId) {
+    public PageDto<SessionDto> listSessions(UUID userId, int page, int size) {
+        PageDto.check(page, size);
         Map<UUID, Mood> moods = new HashMap<>();
         for (JournalEntry j : journalRepository.findBySession_User_UserIdOrderBySession_StartedAtDesc(userId)) {
             moods.put(j.getSession().getSessionId(), j.getMood());
         }
         Map<UUID, VideoService.VideoDto> videos = videoService.dtosForUser(userId);
-        return sessionRepository.findByUser_UserIdOrderByStartedAtDesc(userId).stream()
-                .map(s -> SessionDto.from(s, moods.get(s.getSessionId()), videos)).toList();
+        var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "startedAt"));
+        return PageDto.of(sessionRepository.findByUser_UserId(userId, pageable),
+                s -> SessionDto.from(s, moods.get(s.getSessionId()), videos));
     }
 
     @Transactional(readOnly = true)

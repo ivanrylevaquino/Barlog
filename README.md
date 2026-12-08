@@ -170,7 +170,7 @@ Supabase (database) and AWS S3 (videos), with UptimeRobot keeping everything awa
 | `GET` | `/api/dashboard/practitioner` | `ROLE_PRACTITIONER` | Practitioner dashboard |
 | `GET` | `/api/health` | Public | Health check (also queries the database); used by the uptime pinger |
 | `GET` | `/api/exercises` | `ROLE_PRACTITIONER` | Predefined exercise catalogue with progression stages (FR-006) |
-| `GET` | `/api/sessions` | `ROLE_PRACTITIONER` | List own workout sessions with sets, newest first (FR-025) |
+| `GET` | `/api/sessions?page=0&size=20` | `ROLE_PRACTITIONER` | Own workout sessions with sets, newest first, paginated (`size` 1–100; returns `items`, `page`, `size`, `totalItems`, `totalPages`, `hasNext`) (FR-025) |
 | `GET` | `/api/sessions/active` | `ROLE_PRACTITIONER` | The unfinished session, or `204` if none |
 | `POST` | `/api/sessions` | `ROLE_PRACTITIONER` | Start a workout session (FR-005) |
 | `GET` | `/api/sessions/{id}` | `ROLE_PRACTITIONER` | Get one session with its sets |

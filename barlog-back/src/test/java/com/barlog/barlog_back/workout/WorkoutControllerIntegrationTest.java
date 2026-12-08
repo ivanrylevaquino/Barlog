@@ -145,7 +145,8 @@ class WorkoutControllerIntegrationTest {
         body(as(tokenA, get("/api/progress?range=7&exerciseId=999999")), 404);
 
         mvc.perform(as(tokenA, get("/api/sessions")))
-                .andExpect(jsonPath("$.length()").value(1));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.totalItems").value(1));
 
         body(as(tokenA, delete("/api/sessions/" + sid)), 204);
         body(as(tokenA, get("/api/sessions/" + sid)), 404);
@@ -206,6 +207,34 @@ class WorkoutControllerIntegrationTest {
     }
 
     @Test
+    void getSessions_isPaginatedNewestFirst() throws Exception {
+        User owner = users.findById(jwt.getUserIdFromToken(tokenA.substring(7))).orElseThrow();
+        java.time.Instant now = java.time.Instant.now();
+        for (int i = 0; i < 25; i++) {
+            WorkoutSession s = new WorkoutSession();
+            s.setUser(owner);
+            s.setStartedAt(now.minusSeconds(3600L * i));
+            s.setEndedAt(now.minusSeconds(3600L * i - 60));
+            sessions.save(s);
+        }
+        JsonNode first = body(as(tokenA, get("/api/sessions?page=0&size=10")), 200);
+        assertEquals(10, first.get("items").size());
+        assertEquals(25, first.get("totalItems").asInt());
+        assertEquals(3, first.get("totalPages").asInt());
+        assertTrue(first.get("hasNext").asBoolean());
+        assertTrue(java.time.Instant.parse(first.get("items").get(0).get("date").asText())
+                .isAfter(java.time.Instant.parse(first.get("items").get(9).get("date").asText())), "newest session comes first");
+
+        JsonNode last = body(as(tokenA, get("/api/sessions?page=2&size=10")), 200);
+        assertEquals(5, last.get("items").size());
+        assertEquals(false, last.get("hasNext").asBoolean());
+
+        assertEquals(20, body(as(tokenA, get("/api/sessions")), 200).get("size").asInt(), "default page size");
+        body(as(tokenA, get("/api/sessions?size=500")), 400);
+        body(as(tokenA, get("/api/sessions?page=-1")), 400);
+    }
+
+    @Test
     void usersCannotSeeEachOthersData() throws Exception {
         long ex = pushUpId();
         String sid = body(as(tokenA, post("/api/sessions")).content("{}"), 201).get("id").asText();
@@ -215,6 +244,6 @@ class WorkoutControllerIntegrationTest {
         body(as(tokenB, get("/api/sets/" + setId)), 404);
         body(as(tokenB, delete("/api/sessions/" + sid)), 404);
         body(as(tokenB, post("/api/sessions/" + sid + "/sets")).content(set(ex, "Standard", 8)), 404);
-        mvc.perform(as(tokenB, get("/api/sessions"))).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(as(tokenB, get("/api/sessions"))).andExpect(jsonPath("$.items.length()").value(0));
     }
 }
