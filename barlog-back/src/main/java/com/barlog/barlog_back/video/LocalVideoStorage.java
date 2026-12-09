@@ -15,8 +15,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * Disk-backed stand-in for S3, used for local development and tests ({@code barlog.storage.type=local}, the
@@ -76,6 +78,27 @@ public class LocalVideoStorage implements VideoStorage {
             Files.deleteIfExists(resolve(key));
         } catch (IOException ignored) {
             // A leftover file is harmless; the database row is what the app reads.
+        }
+    }
+
+    @Override
+    public List<StoredFile> list(String prefix) {
+        if (!Files.isDirectory(root)) return List.of();
+        try (Stream<Path> files = Files.walk(root)) {
+            return files.filter(Files::isRegularFile)
+                    .map(f -> new StoredFile(root.relativize(f).toString().replace('\\', '/'), lastModified(f)))
+                    .filter(f -> f.key().startsWith(prefix))
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not list stored videos.", e);
+        }
+    }
+
+    private static Instant lastModified(Path f) {
+        try {
+            return Files.getLastModifiedTime(f).toInstant();
+        } catch (IOException e) {
+            return Instant.now();   // unknown age: treat as new, so it is never deleted by mistake
         }
     }
 

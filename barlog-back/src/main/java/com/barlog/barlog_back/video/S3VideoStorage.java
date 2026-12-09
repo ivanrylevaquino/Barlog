@@ -18,6 +18,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -142,6 +143,14 @@ public class S3VideoStorage implements VideoStorage {
             // A leftover object is harmless; the database row is what the app reads.
             log.warn("Could not delete s3://{}/{}: {}", bucket, key, e.getMessage());
         }
+    }
+
+    @Override
+    public List<StoredFile> list(String prefix) {
+        return aws(() -> s3.listObjectsV2Paginator(ListObjectsV2Request.builder().bucket(bucket).prefix(prefix).build())
+                .contents().stream()
+                .map(o -> new StoredFile(o.key(), o.lastModified()))
+                .toList());
     }
 
     /** Missing credentials, a wrong bucket or a network problem become a clear 503 instead of a 500. */
