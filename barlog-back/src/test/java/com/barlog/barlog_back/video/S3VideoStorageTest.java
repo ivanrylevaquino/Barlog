@@ -40,6 +40,24 @@ class S3VideoStorageTest {
         assertTrue(url.contains("X-Amz-Expires=900"));   // NFR-006
     }
 
+    /** S3-compatible stores (e.g. Supabase Storage) use path-style URLs and must not get AWS-only checksum headers. */
+    @Test
+    void compatibleEndpointUsesPathStyleUrlsWithoutChecksumHeaders() {
+        S3VideoStorage compat = new S3VideoStorage("videos", "ap-southeast-1",
+                "example-access-key", "example-secret-key", "https://abcdefgh.supabase.co/storage/v1/s3");
+
+        VideoStorage.PresignedUpload p = compat.presignUpload("videos/u/s/clip.mp4", "video/mp4", 1234, Duration.ofMinutes(15));
+        URI up = URI.create(p.url());
+        assertEquals("abcdefgh.supabase.co", up.getHost());
+        assertEquals("/storage/v1/s3/videos/videos/u/s/clip.mp4", up.getPath());
+        assertFalse(p.url().toLowerCase().contains("checksum"), p.url());
+        assertEquals(Map.of("Content-Type", "video/mp4"), p.headers());
+
+        URI down = URI.create(compat.presignDownload("videos/u/s/clip.mp4", Duration.ofMinutes(15)));
+        assertEquals("/storage/v1/s3/videos/videos/u/s/clip.mp4", down.getPath());
+        assertFalse(down.toString().toLowerCase().contains("checksum"), down.toString());
+    }
+
     @Test
     void browserHeadersDropHostAndContentLength() {
         Map<String, String> h = S3VideoStorage.browserHeaders(Map.of(

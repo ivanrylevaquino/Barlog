@@ -1,12 +1,13 @@
 # Deploying BarLog (free tiers)
 
-Every part runs on a free plan with no time limit. No credit card is needed except for AWS (S3).
+Every part runs on a free plan with no time limit. No credit card is needed, except for AWS if you store videos on
+S3 (option 2A); Supabase Storage (option 2B) needs none.
 
 ```mermaid
 flowchart LR
     B[Browser] -->|React app| V[Vercel]
     B -->|REST + JWT| R[Render: Spring Boot API]
-    B -->|presigned PUT / GET| S[(AWS S3: videos)]
+    B -->|presigned PUT / GET| S[(S3 storage: videos)]
     R -->|JDBC| D[(Supabase: PostgreSQL)]
     R -->|presign, check upload| S
     R -->|POST /analyze + X-Api-Key| H[Hugging Face Space: pose service]
@@ -21,7 +22,7 @@ flowchart LR
 | API (`barlog-back`) | Render (Free web service, Docker) | 512 MB RAM, 750 hours/month (enough for one service all month), **sleeps after 15 min without traffic** |
 | Pose service (`barlog-analysis`) | Hugging Face Spaces (Docker, CPU basic) | 2 vCPU, 16 GB RAM, **sleeps after 48 h without traffic** |
 | Database | Supabase (Free) | **Pauses after 7 days without activity** |
-| Videos | AWS S3 | Private bucket; a demo's worth of clips costs cents at most |
+| Videos | AWS S3, or Supabase Storage through its S3 API | Private bucket. S3: a demo's worth of clips costs cents at most. Supabase: 1 GB free |
 | Keep-awake | UptimeRobot (Free) | Pings every 5 minutes, which stops all three of the above from sleeping |
 
 The API also retries the pose service for about a minute if it is waking up, and only then marks a video
@@ -44,9 +45,24 @@ python -c "import secrets; print(secrets.token_hex(24))"
 
 Tables are created automatically on the API's first start (`ddl-auto=update`).
 
-## 2. AWS S3 (videos)
+## 2. Video storage
+The API talks the S3 protocol, so any S3-compatible store works. Pick one; switching later only means changing the
+Render variables in step 5 (videos already uploaded stay in the old store).
+
+### 2A. AWS S3
 Follow **README → 5. Video storage (AWS S3)**: private bucket, CORS rule, an IAM user limited to the bucket, and an
 access key. Leave the CORS `AllowedOrigins` with `http://localhost:5173` for now; you add the Vercel URL in step 6.
+Leave `S3_ENDPOINT` empty on Render.
+
+### 2B. Supabase Storage (S3-compatible, same project as the database)
+1. **Storage → New bucket**: name `barlog-videos`, **Public bucket off** (videos are only reached through presigned
+   URLs).
+2. **Storage → Settings → S3 Connection**: turn on the S3 protocol if it is off. Note the **Endpoint**
+   (`https://<project-ref>.supabase.co/storage/v1/s3`) and **Region**.
+3. Same page → **S3 Access Keys → New access key**. Copy the access key ID and secret now; the secret is shown once.
+   These keys bypass row-level security, so keep them on the server (Render) only.
+4. In step 5 set `S3_BUCKET=barlog-videos`, `AWS_REGION` = the region from step 2, `AWS_ACCESS_KEY_ID` /
+   `AWS_SECRET_ACCESS_KEY` = the Supabase keys, and `S3_ENDPOINT` = the endpoint. There is no bucket CORS to set.
 
 ## 3. Hugging Face Space (pose service)
 1. huggingface.co → **New Space**: name `barlog-analysis`, SDK **Docker** (Blank), hardware **CPU basic (free)**.
@@ -86,7 +102,8 @@ access key. Leave the CORS `AllowedOrigins` with `http://localhost:5173` for now
    | `GOOGLE_CLIENT_ID` | same Client ID as on Vercel |
    | `CORS_ALLOWED_ORIGIN` | the Vercel URL from step 4 (comma-separate several, e.g. add `http://localhost:5173`) |
    | `S3_BUCKET`, `AWS_REGION` | your bucket and its region |
-   | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the IAM user's access key |
+   | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | the IAM user's access key (2A) or the Supabase S3 access key (2B) |
+   | `S3_ENDPOINT` | empty for AWS S3 (2A); the Supabase S3 endpoint for 2B |
    | `ANALYSIS_URL` | `https://<hf-user>-barlog-analysis.hf.space` |
    | `ANALYSIS_API_KEY` | the key from step 0 (same as on Hugging Face) |
 
@@ -99,7 +116,7 @@ access key. Leave the CORS `AllowedOrigins` with `http://localhost:5173` for now
 - **Google Cloud Console → APIs & Services → Credentials →** your OAuth Web client → **Authorized JavaScript
   origins:** add the Vercel URL. While the consent screen is in *Testing*, only listed test users can sign in, so add
   every account you will demo with.
-- **S3 bucket → Permissions → CORS:** add the Vercel URL to `AllowedOrigins`.
+- **AWS S3 only (2A) → bucket → Permissions → CORS:** add the Vercel URL to `AllowedOrigins`.
 - **UptimeRobot → Add monitor** (HTTP(s), every 5 minutes), one for each:
   `https://barlog-api.onrender.com/api/health` and `https://<hf-user>-barlog-analysis.hf.space/health`.
 
@@ -111,7 +128,8 @@ access key. Leave the CORS `AllowedOrigins` with `http://localhost:5173` for now
 4. Log a second clip of the same exercise and open **Compare**: both play with skeletons; **Play both** syncs them.
 5. **Progress** and **History** show the sessions.
 
-If an upload fails right away, check the bucket CORS origins. If analysis says it is offline, open the Space's
+If an upload fails right away, check the API log for `S3 request ... failed`, then the bucket CORS origins (2A) or
+the `S3_ENDPOINT`, region and keys (2B). If analysis says it is offline, open the Space's
 `/health` (it may be waking up or still building) and press **Analyze again**.
 
 ## On presentation day

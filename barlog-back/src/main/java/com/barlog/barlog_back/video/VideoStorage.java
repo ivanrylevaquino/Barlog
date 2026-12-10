@@ -2,6 +2,7 @@ package com.barlog.barlog_back.video;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -25,10 +26,15 @@ public interface VideoStorage {
 
     void delete(String key);
 
+    /** Every object whose key starts with {@code prefix}, used to find uploads no video record points to. */
+    List<StoredFile> list(String prefix);
+
     /** Bucket name recorded with each video (FR-014); "local" for disk storage. */
     String bucket();
 
     record PresignedUpload(String url, Map<String, String> headers, Instant expiresAt) {}
 
     record StoredObject(long sizeBytes, String contentType) {}
+
+    record StoredFile(String key, Instant lastModified) {}
 }
