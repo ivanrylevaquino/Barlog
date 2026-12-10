@@ -38,6 +38,9 @@ services:
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
+      # Empty for AWS S3; set it for an S3-compatible store, e.g. https://<project-ref>.supabase.co/storage/v1/s3
+      - key: S3_ENDPOINT
+        sync: false
       - key: ANALYSIS_URL
         sync: false
       - key: ANALYSIS_API_KEY
