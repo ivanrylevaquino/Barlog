@@ -41,7 +41,15 @@ import com.barlog.android.barLog
 import com.barlog.android.ui.components.EmptyState
 import com.barlog.android.ui.components.PageTitle
 import com.barlog.android.ui.components.SecondaryButton
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.barlog.android.ui.compare.CompareScreen
 import com.barlog.android.ui.history.HistoryScreen
+import com.barlog.android.ui.journal.JournalEntryScreen
+import com.barlog.android.ui.journal.JournalListScreen
+import com.barlog.android.ui.profile.ProfileScreen
+import com.barlog.android.ui.progress.ProgressScreen
+import com.barlog.android.ui.set.SetDetailScreen
 import com.barlog.android.ui.home.HomeScreen
 import com.barlog.android.ui.login.LoginScreen
 import com.barlog.android.ui.workout.WorkoutScreen
@@ -77,13 +85,42 @@ fun BarLogRoot() {
         bottomBar = { BottomBar(nav) }
     ) { padding ->
         NavHost(nav, startDestination = Tab.Home.route, modifier = Modifier.padding(padding)) {
+            val openSet = { id: String -> nav.navigate("set/$id") }
             composable(Tab.Home.route) {
-                HomeScreen(onStartWorkout = { nav.goTo(Tab.Workout) }, onSeeHistory = { nav.goTo(Tab.History) })
+                HomeScreen(
+                    onStartWorkout = { nav.goTo(Tab.Workout) },
+                    onSeeHistory = { nav.goTo(Tab.History) },
+                    onOpenSet = openSet,
+                    onJournal = { nav.navigate("journal") },
+                    onCompare = { nav.navigate("compare") }
+                )
             }
-            composable(Tab.Workout.route) { WorkoutScreen(onFinished = { nav.goTo(Tab.History) }) }
-            composable(Tab.History.route) { HistoryScreen() }
-            composable(Tab.Progress.route) { Placeholder("Progress", "Charts are coming next.") }
-            composable(Tab.Profile.route) { ProfilePlaceholder() }
+            composable(Tab.Workout.route) {
+                WorkoutScreen(onFinished = { id -> nav.navigate("journal/$id?new=true") }, onOpenSet = openSet)
+            }
+            composable(Tab.History.route) {
+                HistoryScreen(onOpenSet = openSet, onOpenJournal = { id -> nav.navigate("journal/$id") })
+            }
+            composable(Tab.Progress.route) { ProgressScreen(onCompare = { nav.navigate("compare") }) }
+            composable(Tab.Profile.route) { ProfileScreen(onJournal = { nav.navigate("journal") }) }
+            composable("set/{id}") { entry ->
+                SetDetailScreen(entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() },
+                    onCompare = { id -> nav.navigate("compare?a=$id") })
+            }
+            composable("compare?a={a}", arguments = listOf(navArgument("a") { nullable = true; type = NavType.StringType })) { entry ->
+                CompareScreen(entry.arguments?.getString("a"), onBack = { nav.popBackStack() })
+            }
+            composable("journal") {
+                JournalListScreen(onOpen = { id -> nav.navigate("journal/$id") }, onBack = { nav.popBackStack() })
+            }
+            composable("journal/{id}?new={new}", arguments = listOf(navArgument("new") { type = NavType.BoolType; defaultValue = false })) { entry ->
+                val isNew = entry.arguments?.getBoolean("new") == true
+                JournalEntryScreen(
+                    entry.arguments?.getString("id").orEmpty(), isNew,
+                    onDone = { if (isNew) nav.goTo(Tab.History) else nav.popBackStack() },
+                    onWorkout = { nav.goTo(Tab.Workout) }
+                )
+            }
         }
     }
 }
@@ -138,19 +175,3 @@ fun RefreshableScreen(refreshing: Boolean, onRefresh: () -> Unit, content: @Comp
     }
 }
 
-@Composable
-private fun Placeholder(title: String, hint: String) = ScreenColumn {
-    PageTitle(title)
-    EmptyState("Not built yet", hint)
-}
-
-@Composable
-private fun ProfilePlaceholder() {
-    val app = LocalContext.current.barLog
-    val user by app.session.user.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    ScreenColumn {
-        PageTitle("Profile", user?.email)
-        SecondaryButton("Sign out", { scope.launch { app.api.logout() } })
-    }
-}

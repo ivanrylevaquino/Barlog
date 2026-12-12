@@ -34,6 +34,7 @@ import com.barlog.android.ui.components.EmptyState
 import com.barlog.android.ui.components.ErrorText
 import com.barlog.android.ui.components.PageTitle
 import com.barlog.android.ui.components.PrimaryButton
+import com.barlog.android.ui.components.SecondaryButton
 import com.barlog.android.ui.components.StatusPill
 import com.barlog.android.ui.fmtDate
 import com.barlog.android.ui.parseInstant
@@ -45,7 +46,13 @@ import java.time.Instant
 
 /** Dashboard.jsx: week stats, recent sessions, latest form check, all from the newest 50 sessions. */
 @Composable
-fun HomeScreen(onStartWorkout: () -> Unit, onSeeHistory: () -> Unit) {
+fun HomeScreen(
+    onStartWorkout: () -> Unit,
+    onSeeHistory: () -> Unit,
+    onOpenSet: (String) -> Unit,
+    onJournal: () -> Unit,
+    onCompare: () -> Unit
+) {
     val app = LocalContext.current.barLog
     val user by app.session.user.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -72,6 +79,10 @@ fun HomeScreen(onStartWorkout: () -> Unit, onSeeHistory: () -> Unit) {
     RefreshableScreen(refreshing, onRefresh = { scope.launch { refreshing = true; load(); refreshing = false } }) {
         PageTitle("Hi, ${user?.displayName?.split(" ")?.firstOrNull().orEmpty()}", "Ready for today’s session?")
         PrimaryButton("Start workout", onStartWorkout, big = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton("Journal", onJournal, modifier = Modifier.weight(1f))
+            SecondaryButton("Compare", onCompare, modifier = Modifier.weight(1f))
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Stat("Sessions this week", week.size, Modifier.weight(1f))
@@ -111,6 +122,7 @@ fun HomeScreen(onStartWorkout: () -> Unit, onSeeHistory: () -> Unit) {
                 }
                 Text("${s.exerciseName}, ${fmtDate(s.createdAt)}", color = BarLogColors.Muted)
                 s.video?.parsedAnalysis()?.summary?.let { Text(it) }
+                Text("Open set", color = BarLogColors.AccentInk, fontSize = 14.sp, modifier = Modifier.clickable { onOpenSet(s.id) })
             }
         }
     }

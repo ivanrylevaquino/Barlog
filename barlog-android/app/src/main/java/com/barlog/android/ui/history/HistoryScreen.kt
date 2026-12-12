@@ -1,6 +1,12 @@
 package com.barlog.android.ui.history
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import com.barlog.android.ui.journal.moodOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,7 +52,7 @@ import kotlinx.coroutines.launch
 
 /** History.jsx: paged sessions with search, notes editing and delete. */
 @Composable
-fun HistoryScreen() {
+fun HistoryScreen(onOpenSet: (String) -> Unit, onOpenJournal: (String) -> Unit) {
     val app = LocalContext.current.barLog
     val unit by app.session.unit.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -128,9 +134,19 @@ fun HistoryScreen() {
                     } else if (!s.notes.isNullOrBlank()) {
                         Text(s.notes, color = BarLogColors.Muted, fontSize = 14.sp)
                     }
+                    if (s.endedAt != null) {
+                        val m = moodOf(s.mood)
+                        Row(Modifier.clickable { onOpenJournal(s.id) }, verticalAlignment = Alignment.CenterVertically) {
+                            if (m != null) Box(Modifier.size(10.dp).background(m.color, CircleShape))
+                            Text(
+                                if (m != null) "  Felt ${m.word.lowercase()} · read journal" else "How did this session feel? Write in your journal",
+                                color = BarLogColors.AccentInk, fontSize = 14.sp
+                            )
+                        }
+                    }
                     s.sets.forEachIndexed { i, x ->
                         if (i > 0) Divider()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.clickable { onOpenSet(x.id) }, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(x.exerciseName, fontWeight = FontWeight.SemiBold)
                                 Text(entryLabel(x, unit) + (x.notes?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
