@@ -47,6 +47,29 @@ data class UpdateMeRequest(val displayName: String)
 data class UpdatePreferencesRequest(val preferredUnit: String)
 
 @Serializable
+data class ChangePasswordRequest(val currentPassword: String?, val newPassword: String)
+
+@Serializable
+data class JournalRecap(val exercises: List<String> = emptyList(), val sets: Int = 0, val reps: Int = 0)
+
+@Serializable
+data class JournalDto(
+    val id: String,
+    val sessionId: String,
+    val sessionDate: String = "",
+    val mood: String = "OKAY",
+    val energy: Int? = null,
+    val tags: List<String> = emptyList(),
+    val body: String? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val recap: JournalRecap? = null
+)
+
+@Serializable
+data class JournalRequest(val mood: String, val energy: Int?, val tags: List<String>, val body: String)
+
+@Serializable
 data class ExerciseDto(
     val id: Long,
     val name: String,

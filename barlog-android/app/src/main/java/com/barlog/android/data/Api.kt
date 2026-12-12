@@ -144,6 +144,18 @@ class BarLogApi(
         return user
     }
 
+    /** Sets a first password (current = null) or changes it; returns a fresh token. */
+    suspend fun changePassword(currentPassword: String?, newPassword: String): AuthResponse {
+        val resp: AuthResponse = request(
+            "PATCH",
+            "/auth/me/password",
+            barLogJson.encodeToString(ChangePasswordRequest(currentPassword, newPassword)),
+            isAuthEndpoint = true   // a wrong current password is a 401 that must not sign the user out
+        )
+        session.saveAuth(resp.token, resp.user)
+        return resp
+    }
+
     suspend fun logout() {
         runCatching { request<Unit?>("POST", "/auth/logout", isAuthEndpoint = true) }
         session.clear()
@@ -204,6 +216,19 @@ class BarLogApi(
             if (!progression.isNullOrBlank()) add("progression=${java.net.URLEncoder.encode(progression, "UTF-8")}")
         }.joinToString("&")
         return request("GET", "/progress?$params")
+    }
+
+    // --- Journal ---
+    suspend fun listJournal(): List<JournalDto> = request("GET", "/journal")
+
+    /** null (204) until an entry has been written for the session. */
+    suspend fun getJournal(sessionId: String): JournalDto? = request("GET", "/sessions/$sessionId/journal")
+
+    suspend fun saveJournal(sessionId: String, body: JournalRequest): JournalDto =
+        request("PUT", "/sessions/$sessionId/journal", barLogJson.encodeToString(body))
+
+    suspend fun deleteJournal(sessionId: String) {
+        request<Unit?>("DELETE", "/sessions/$sessionId/journal")
     }
 
     // --- Video ---
