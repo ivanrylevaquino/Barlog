@@ -20,7 +20,7 @@ object VideoUploader {
     suspend fun uploadForSet(
         context: Context,
         api: BarLogApi,
-        setId: Long,
+        setId: String,
         uri: Uri,
         onStage: (String) -> Unit = {}
     ): VideoDto = withContext(Dispatchers.IO) {
@@ -109,12 +109,12 @@ object VideoUploader {
         else -> "video/mp4"
     }
 
-    private fun extractDurationSeconds(context: Context, uri: Uri): Int? {
+    private fun extractDurationSeconds(context: Context, uri: Uri): Double? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
             val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-            ms?.let { (it / 1000L).toInt().coerceAtLeast(1) }
+            ms?.let { it / 1000.0 }
         } catch (_: Exception) {
             null
         } finally {

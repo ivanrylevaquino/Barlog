@@ -81,7 +81,8 @@ class BarLogApi(
                 throw ApiException(msg, code)
             }
 
-            if (code == 204 || code == 202 || raw.isBlank()) {
+            // 202 from /video/confirm still carries the clip, so only a missing body means null.
+            if (raw.isBlank() || Unit is T) {
                 @Suppress("UNCHECKED_CAST")
                 return@withContext null as T
             }
@@ -133,6 +134,16 @@ class BarLogApi(
         return user
     }
 
+    suspend fun updatePreferences(unit: String): User {
+        val user: User = request(
+            "PATCH",
+            "/auth/me/preferences",
+            barLogJson.encodeToString(UpdatePreferencesRequest(unit))
+        )
+        session.setUser(user)
+        return user
+    }
+
     suspend fun logout() {
         runCatching { request<Unit?>("POST", "/auth/logout", isAuthEndpoint = true) }
         session.clear()
@@ -152,26 +163,29 @@ class BarLogApi(
     suspend fun createSession(notes: String? = null): WorkoutSession =
         request("POST", "/sessions", barLogJson.encodeToString(CreateSessionRequest(notes)))
 
-    suspend fun getSession(id: Long): WorkoutSession =
+    suspend fun getSession(id: String): WorkoutSession =
         request("GET", "/sessions/$id")
 
-    suspend fun updateSessionNotes(id: Long, notes: String?): WorkoutSession =
+    suspend fun updateSessionNotes(id: String, notes: String?): WorkoutSession =
         request("PATCH", "/sessions/$id", barLogJson.encodeToString(UpdateSessionRequest(notes)))
 
-    suspend fun deleteSession(id: Long) {
+    suspend fun deleteSession(id: String) {
         request<Unit?>("DELETE", "/sessions/$id")
     }
 
-    suspend fun finishSession(id: Long): WorkoutSession =
+    suspend fun finishSession(id: String): WorkoutSession =
         request("PATCH", "/sessions/$id/finish")
 
-    suspend fun addSet(sessionId: Long, body: SetRequest): WorkoutSet =
+    suspend fun addSet(sessionId: String, body: SetRequest): WorkoutSet =
         request("POST", "/sessions/$sessionId/sets", barLogJson.encodeToString(body))
 
-    suspend fun getSet(id: Long): WorkoutSet =
+    suspend fun getSet(id: String): WorkoutSet =
         request("GET", "/sets/$id")
 
-    suspend fun deleteSet(id: Long) {
+    suspend fun updateSet(id: String, body: SetRequest): WorkoutSet =
+        request("PATCH", "/sets/$id", barLogJson.encodeToString(body))
+
+    suspend fun deleteSet(id: String) {
         request<Unit?>("DELETE", "/sets/$id")
     }
 
@@ -193,12 +207,12 @@ class BarLogApi(
     }
 
     // --- Video ---
-    suspend fun getUploadUrl(setId: Long, body: UploadUrlRequest): UploadUrlResponse =
+    suspend fun getUploadUrl(setId: String, body: UploadUrlRequest): UploadUrlResponse =
         request("POST", "/sets/$setId/video/upload-url", barLogJson.encodeToString(body))
 
-    suspend fun confirmVideo(setId: Long, body: ConfirmVideoRequest): VideoDto =
+    suspend fun confirmVideo(setId: String, body: ConfirmVideoRequest): VideoDto =
         request("POST", "/sets/$setId/video/confirm", barLogJson.encodeToString(body))
 
-    suspend fun reanalyzeVideo(videoId: Long): VideoDto? =
+    suspend fun reanalyzeVideo(videoId: String): VideoDto? =
         request("POST", "/videos/$videoId/reanalyze")
 }

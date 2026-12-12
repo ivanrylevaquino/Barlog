@@ -20,11 +20,11 @@ data class ApiErrorBody(
 
 @Serializable
 data class User(
-    val userId: Long = 0L,
+    val userId: String = "",
     val email: String = "",
     val displayName: String = "",
     val avatarUrl: String? = null,
-    val preferredUnit: String? = "kg",
+    val preferredUnit: String? = "KG",
     val hasPassword: Boolean = false
 )
 
@@ -42,6 +42,9 @@ data class LoginRequest(val email: String, val password: String)
 
 @Serializable
 data class UpdateMeRequest(val displayName: String)
+
+@Serializable
+data class UpdatePreferencesRequest(val preferredUnit: String)
 
 @Serializable
 data class ExerciseDto(
@@ -66,7 +69,7 @@ data class PagedSessions(
 
 @Serializable
 data class WorkoutSession(
-    val id: Long,
+    val id: String,
     val date: String = "",
     val startedAt: String = "",
     val endedAt: String? = null,
@@ -77,8 +80,8 @@ data class WorkoutSession(
 
 @Serializable
 data class WorkoutSet(
-    val id: Long,
-    val sessionId: Long = 0L,
+    val id: String,
+    val sessionId: String = "",
     val sessionDate: String = "",
     val exerciseId: Long = 0L,
     val exerciseName: String = "",
@@ -154,17 +157,17 @@ data class UploadUrlResponse(
 data class ConfirmVideoRequest(
     val key: String,
     val fileName: String,
-    val durationSeconds: Int? = null
+    val durationSeconds: Double? = null
 )
 
 @Serializable
 data class VideoDto(
-    val id: Long,
+    val id: String,
     val url: String? = null,
     val status: String = "UPLOADED",
     val analysis: JsonObject? = null,
     val fileName: String? = null,
-    val durationSeconds: Int? = null
+    val durationSeconds: Double? = null
 ) {
     fun parsedAnalysis(): AnalysisResult? {
         val obj = analysis ?: return null
@@ -187,7 +190,7 @@ data class AnalysisResult(
     val overall: String? = null,
     val repsDetected: Int? = null,
     val partialReps: Int? = null,
-    val holdSeconds: Int? = null,
+    val holdSeconds: Double? = null,
     val summary: String? = null,
     val failureReason: String? = null,
     val exercise: String? = null,
@@ -205,7 +208,7 @@ fun failureReasonMessage(reason: String?): String = when (reason) {
 
 fun formatWeight(weightKg: Double, unit: String): String {
     if (weightKg <= 0.0) return "BW"
-    return if (unit == "lb") {
+    return if (unit.equals("LB", ignoreCase = true)) {
         val lb = weightKg * 2.20462
         if (lb % 1.0 < 0.05) "+${lb.toInt()} lb" else "+${"%.1f".format(lb)} lb"
     } else {

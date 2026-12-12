@@ -13,22 +13,24 @@ class SessionStore(context: Context) {
     private val _user = MutableStateFlow<User?>(null)
     val user: StateFlow<User?> = _user.asStateFlow()
 
-    private val _unit = MutableStateFlow(prefs.getString(KEY_UNIT, "kg") ?: "kg")
+    /** "KG" or "LB", the backend's PreferredUnit; cached so weights render before /auth/me returns. */
+    private val _unit = MutableStateFlow(normalize(prefs.getString(KEY_UNIT, null)))
     val unit: StateFlow<String> = _unit.asStateFlow()
 
     fun getToken(): String? = prefs.getString(KEY_TOKEN, null)
 
     fun saveAuth(token: String, user: User) {
         prefs.edit().putString(KEY_TOKEN, token).apply()
-        _user.value = user
+        setUser(user)
     }
 
     fun setUser(user: User?) {
         _user.value = user
+        user?.preferredUnit?.let { setUnit(it) }
     }
 
     fun setUnit(unit: String) {
-        val normalized = if (unit == "lb") "lb" else "kg"
+        val normalized = normalize(unit)
         prefs.edit().putString(KEY_UNIT, normalized).apply()
         _unit.value = normalized
     }
@@ -41,5 +43,7 @@ class SessionStore(context: Context) {
     companion object {
         private const val KEY_TOKEN = "jwt_token"
         private const val KEY_UNIT = "preferred_unit"
+
+        fun normalize(unit: String?): String = if (unit.equals("LB", ignoreCase = true)) "LB" else "KG"
     }
 }
