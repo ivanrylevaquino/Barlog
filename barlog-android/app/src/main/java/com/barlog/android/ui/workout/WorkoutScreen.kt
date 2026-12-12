@@ -1,18 +1,16 @@
 package com.barlog.android.ui.workout
 
+import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -20,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,59 +28,51 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.barlog.android.barLog
+import com.barlog.android.data.AnalysisResult
 import com.barlog.android.data.ExerciseDto
-import com.barlog.android.data.SetRequest
+import com.barlog.android.data.VideoDto
+import com.barlog.android.data.VideoUploader
 import com.barlog.android.data.WorkoutSession
 import com.barlog.android.data.WorkoutSet
 import com.barlog.android.ui.RefreshableScreen
 import com.barlog.android.ui.components.BarCard
-import com.barlog.android.ui.components.ChipGroup
 import com.barlog.android.ui.components.ConfirmDialog
 import com.barlog.android.ui.components.Divider
 import com.barlog.android.ui.components.ErrorText
 import com.barlog.android.ui.components.FieldLabel
 import com.barlog.android.ui.components.LabeledField
 import com.barlog.android.ui.components.LoadingBox
-import com.barlog.android.ui.components.NumberBox
 import com.barlog.android.ui.components.PageTitle
+import com.barlog.android.ui.components.Pill
 import com.barlog.android.ui.components.PrimaryButton
 import com.barlog.android.ui.components.SecondaryButton
 import com.barlog.android.ui.components.StatusPill
-import com.barlog.android.ui.components.Stepper
 import com.barlog.android.ui.entryLabel
 import com.barlog.android.ui.fmtLong
-import com.barlog.android.ui.progressionsFor
 import com.barlog.android.ui.theme.BarLogColors
-import com.barlog.android.ui.toKg
-import com.barlog.android.ui.unitLabel
+import com.barlog.android.ui.trimNumber
 import com.barlog.android.ui.userMessage
+import com.barlog.android.ui.video.VideoButtons
+import com.barlog.android.ui.video.VideoPlayer
+import com.barlog.android.ui.video.isAnalyzing
+import com.barlog.android.ui.video.rememberVideoSource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-/** Sets plus reps (or seconds) per set, as in PerSetInputs.jsx. */
-private data class Work(val sets: Int, val same: Boolean, val values: List<Int>)
-
-private fun defaultWork(hold: Boolean) = Work(3, true, List(3) { if (hold) 30 else 8 })
-
-private fun resize(values: List<Int>, n: Int, fill: Int): List<Int> =
-    List(n) { i -> values.getOrNull(i) ?: values.lastOrNull() ?: fill }
-
-private fun checkWork(w: Work, hold: Boolean): String {
-    val max = if (hold) 3600 else 500
-    return if (w.values.any { it < 1 || it > max }) {
-        if (hold) "Each set needs a hold between 1 and 3600 seconds." else "Each set needs a whole number of reps from 1 to 500."
-    } else ""
-}
+/** Video-first entry from Workout.jsx: created as soon as a clip is picked, then filled in by the analysis. */
+private data class VideoDraft(val setId: String, val local: Uri, val video: VideoDto?, val stage: String = "")
 
 @Composable
-fun WorkoutScreen(onFinished: () -> Unit) {
-    val app = LocalContext.current.barLog
+fun WorkoutScreen(onFinished: (sessionId: String) -> Unit, onOpenSet: (String) -> Unit) {
+    val context = LocalContext.current
+    val app = context.barLog
     val unit by app.session.unit.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
@@ -92,37 +83,69 @@ fun WorkoutScreen(onFinished: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var startNotes by remember { mutableStateOf("") }
-
-    var exId by remember { mutableStateOf<Long?>(null) }
-    var prog by remember { mutableStateOf<String?>(null) }
-    var work by remember { mutableStateOf(defaultWork(false)) }
-    var weight by remember { mutableStateOf(0.0) }
-    var rpe by remember { mutableStateOf<Int?>(null) }
-    var notes by remember { mutableStateOf("") }
-
+    var form by remember { mutableStateOf(SetDraft()) }
+    var draft by remember { mutableStateOf<VideoDraft?>(null) }
+    var countHalf by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<WorkoutSet?>(null) }
-
-    val exercise = exercises.firstOrNull { it.id == exId }
-    val hold = exercise?.hold == true
 
     suspend fun load() {
         try {
             if (exercises.isEmpty()) exercises = app.api.getExercises()
             session = app.api.getActiveSession()
-            if (exId == null) exercises.firstOrNull()?.let { exId = it.id; prog = progressionsFor(it).first() }
+            if (form.exerciseId == null) exercises.firstOrNull()?.let { form = form.pick(it, exercises) }
             error = ""
         } catch (e: Exception) {
             error = e.userMessage("Could not load your workout.")
         }
     }
-
     LaunchedEffect(Unit) { load(); loading = false }
 
     fun run(fallback: String, block: suspend () -> Unit) {
         busy = true; error = ""
         scope.launch {
             try { block() } catch (e: Exception) { error = e.userMessage(fallback) } finally { busy = false }
+        }
+    }
+
+    fun repsFrom(a: AnalysisResult, half: Boolean) = maxOf(1, (a.repsDetected ?: 0) + if (half) a.partialReps ?: 0 else 0)
+
+    /** The analysis names the exercise and counts it: one video = one set. */
+    fun applyAnalysis(a: AnalysisResult?) {
+        if (a == null || a.status != "COMPLETED") return
+        exercises.firstOrNull { it.type == a.exercise }?.let { form = form.pick(it, exercises, keepProgression = true) }
+        val hold = a.holdSeconds
+        form = form.copy(work = singleWork(if (hold != null) maxOf(1, hold.roundToInt()) else repsFrom(a, countHalf)))
+    }
+
+    // Poll the draft entry until the analysis finishes (FR-015).
+    LaunchedEffect(draft?.setId, draft?.stage) {
+        val d = draft ?: return@LaunchedEffect
+        if (d.stage.isNotEmpty()) return@LaunchedEffect   // still uploading
+        while (true) {
+            val s = runCatching { app.api.getSet(d.setId) }.getOrNull() ?: return@LaunchedEffect
+            draft = draft?.takeIf { it.setId == d.setId }?.copy(video = s.video) ?: return@LaunchedEffect
+            if (!s.video.isAnalyzing()) { applyAnalysis(s.video?.parsedAnalysis()); return@LaunchedEffect }
+            delay(2000)
+        }
+    }
+
+    val videoSource = rememberVideoSource { uri ->
+        val current = session ?: return@rememberVideoSource
+        val err = form.validate(exercises)
+        if (err.isNotEmpty()) { error = err; return@rememberVideoSource }
+        run("Could not upload the video.") {
+            val entry = app.api.addSet(current.id, form.toRequest(exercises, unit))   // placeholder, replaced by the analysis
+            draft = VideoDraft(entry.id, uri, null, "Preparing upload…")
+            try {
+                VideoUploader.uploadForSet(context, app.api, entry.id, uri) { stage -> draft = draft?.copy(stage = stage) }
+            } catch (e: Exception) {
+                runCatching { app.api.deleteSet(entry.id) }
+                draft = null
+                throw e
+            }
+            draft = draft?.copy(stage = "", video = VideoDto(id = "", status = "PROCESSING"))
+            session = app.api.getSession(current.id)
         }
     }
 
@@ -153,86 +176,77 @@ fun WorkoutScreen(onFinished: () -> Unit) {
                 run("Could not finish the workout.") {
                     app.api.finishSession(current.id)
                     session = null
-                    onFinished()
+                    onFinished(current.id)
                 }
-            }, enabled = !busy && current.sets.isNotEmpty())
+            }, enabled = !busy && current.sets.isNotEmpty() && draft == null)
         }
 
+        val d = draft
+        val a = d?.video?.parsedAnalysis()
+        val analyzing = d != null && (d.stage.isNotEmpty() || d.video == null || d.video.isAnalyzing())
         BarCard {
-            ChipGroup("Exercise", exercises.map { it.name }, exercise?.name) { name ->
-                val ex = exercises.first { it.name == name }
-                if (ex.id != exId) {
-                    exId = ex.id
-                    prog = progressionsFor(ex).first()
-                    work = defaultWork(ex.hold)
+            if (d == null) {
+                FieldLabel("Film your set: we'll detect the exercise and count it for you (optional)")
+                VideoButtons(videoSource, enabled = !busy)
+            } else {
+                VideoPlayer(d.local.toString(), height = 300.dp)
+                if (d.stage.isNotEmpty()) {
+                    Text(d.stage, color = BarLogColors.Muted)
+                } else if (analyzing) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.AutoAwesome, null, tint = BarLogColors.Accent)
+                        Text("  Analyzing your video: finding the exercise, counting reps and checking form…", color = BarLogColors.Muted)
+                    }
                 }
-            }
-            ChipGroup("Progression", progressionsFor(exercise), prog) { prog = it }
-
-            val unitWord = if (hold) "Seconds" else "Reps"
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Stepper("Sets", work.sets.toDouble(), { n ->
-                    val count = n.toInt().coerceIn(1, 50)
-                    work = work.copy(sets = count, values = resize(work.values, count, if (hold) 30 else 8))
-                }, min = 1.0)
-                if (work.same) Stepper("$unitWord per set", work.values.first().toDouble(), { v ->
-                    work = work.copy(values = List(work.sets) { v.toInt() })
-                }, min = 1.0, step = if (hold) 5.0 else 1.0)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = work.same,
-                    onCheckedChange = { on -> work = work.copy(same = on, values = if (on) List(work.sets) { work.values.first() } else work.values) },
-                    colors = CheckboxDefaults.colors(checkedColor = BarLogColors.Accent)
-                )
-                Text("Same ${unitWord.lowercase()} for every set", fontSize = 14.sp)
-            }
-            if (!work.same) {
-                work.values.chunked(4).forEachIndexed { row, chunk ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        chunk.forEachIndexed { j, v ->
-                            val i = row * 4 + j
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FieldLabel("Set ${i + 1}")
-                                NumberBox(v.toDouble(), { n ->
-                                    work = work.copy(values = work.values.mapIndexed { k, x -> if (k == i) n.toInt() else x })
-                                }, Modifier.width(68.dp))
+                if (d.video?.status == "FAILED") {
+                    ErrorText("${a?.summary ?: "We could not analyze this video."} Fill in the details below yourself.")
+                }
+                if (a?.status == "COMPLETED") {
+                    val detected = exercises.firstOrNull { it.type == a.exercise }?.name ?: form.exercise(exercises)?.name
+                    val hold = a.holdSeconds
+                    Column(Modifier.fillMaxWidth().background(BarLogColors.AccentSoft, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                        Text(
+                            "Looks like $detected" +
+                                (if (hold != null) " held for ${trimNumber(hold)}s" else ", ${a.repsDetected ?: 0} full ${if (a.repsDetected == 1) "rep" else "reps"}") +
+                                (a.partialReps?.takeIf { it > 0 }?.let { " and $it half ${if (it == 1) "rep" else "reps"}" } ?: "") + ".",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text("Check it below and fix anything that's off.", color = BarLogColors.Muted, fontSize = 14.sp)
+                        if (hold == null && (a.partialReps ?: 0) > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(countHalf, { on ->
+                                    countHalf = on
+                                    val reps = repsFrom(a, on)
+                                    form = form.copy(work = form.work.copy(values = form.work.values.mapIndexed { i, v -> if (i == 0 || form.work.same) reps else v }))
+                                }, colors = CheckboxDefaults.colors(checkedColor = BarLogColors.Accent))
+                                Text("Count half reps", fontSize = 14.sp)
                             }
                         }
                     }
                 }
+                TextButton(onClick = {
+                    run("Could not remove it.") {
+                        runCatching { app.api.deleteSet(d.setId) }
+                        draft = null
+                        session = app.api.getSession(current.id)
+                    }
+                }, enabled = !busy) { Text("Remove this video and entry", color = BarLogColors.Muted) }
             }
 
-            Stepper("Added weight (${unitLabel(unit)})", weight, { weight = it },
-                step = if (unit == "LB") 5.0 else 2.5, decimals = true)
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FieldLabel("Effort (RPE, optional)")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (1..10).forEach { n -> RpeButton(n, rpe == n, Modifier.weight(1f)) { rpe = if (rpe == n) null else n } }
-                }
-            }
-            LabeledField("Notes for this exercise (optional)", notes, { notes = it.take(500) },
-                placeholder = "Felt easy, grip slipped…")
+            SetFormFields(exercises, form, unit) { form = it }
             if (error.isNotEmpty()) ErrorText(error)
-            PrimaryButton(if (busy) "Saving…" else "Add exercise", {
-                val ex = exercise ?: return@PrimaryButton
-                val err = checkWork(work, hold).ifEmpty { if (weight < 0) "Added weight cannot be negative." else "" }
+            PrimaryButton(if (busy) "Saving…" else if (d != null) "Save exercise" else "Add exercise", {
+                val err = form.validate(exercises)
                 if (err.isNotEmpty()) { error = err; return@PrimaryButton }
                 run("Could not save this exercise. Try again.") {
-                    app.api.addSet(current.id, SetRequest(
-                        exerciseId = ex.id,
-                        progression = prog ?: progressionsFor(ex).first(),
-                        sets = work.sets,
-                        perSet = work.values,
-                        weightKg = toKg(weight, unit),
-                        rpe = rpe,
-                        notes = notes.trim()
-                    ))
+                    val req = form.toRequest(exercises, unit)
+                    if (d != null) app.api.updateSet(d.setId, req) else app.api.addSet(current.id, req)
+                    draft = null
+                    countHalf = false
+                    form = SetDraft().let { blank -> form.exercise(exercises)?.let { blank.pick(it, exercises) } ?: blank }
                     session = app.api.getSession(current.id)
-                    work = defaultWork(hold); weight = 0.0; rpe = null; notes = ""
                 }
-            }, enabled = !busy, big = true, modifier = Modifier.fillMaxWidth())
+            }, enabled = !busy && !analyzing, big = true, modifier = Modifier.fillMaxWidth())
         }
 
         BarCard {
@@ -243,12 +257,12 @@ fun WorkoutScreen(onFinished: () -> Unit) {
                 current.sets.forEachIndexed { i, s ->
                     if (i > 0) Divider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).clickable { onOpenSet(s.id) }) {
                             Text(s.exerciseName, fontWeight = FontWeight.SemiBold)
                             Text(entryLabel(s, unit) + (s.notes?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                                 color = BarLogColors.Muted, fontSize = 14.sp)
                         }
-                        StatusPill(s.video)
+                        if (d?.setId == s.id) Pill("Editing", "neutral") else StatusPill(s.video)
                         IconButton(onClick = { removing = s }, enabled = !busy) {
                             Icon(Icons.Outlined.Delete, "Remove ${s.exerciseName}", tint = BarLogColors.Muted)
                         }
@@ -263,22 +277,12 @@ fun WorkoutScreen(onFinished: () -> Unit) {
 
         removing?.let { s ->
             ConfirmDialog("Remove ${s.exerciseName}?", "It will be removed from this workout.", "Remove", {
-                run("Could not remove it.") { app.api.deleteSet(s.id); session = app.api.getSession(current.id) }
+                run("Could not remove it.") {
+                    app.api.deleteSet(s.id)
+                    if (draft?.setId == s.id) draft = null
+                    session = app.api.getSession(current.id)
+                }
             }) { removing = null }
         }
     }
-}
-
-@Composable
-private fun RpeButton(n: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier
-            .clip(shape)
-            .background(if (selected) BarLogColors.Accent else BarLogColors.Surface)
-            .border(1.dp, if (selected) BarLogColors.Accent else BarLogColors.Line, shape)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) { Text("$n", color = if (selected) BarLogColors.Surface else BarLogColors.Ink, fontWeight = FontWeight.SemiBold) }
 }
