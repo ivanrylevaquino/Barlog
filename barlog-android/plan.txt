@@ -1,0 +1,195 @@
+BarLog Android app - build plan
+================================
+Status: planned, no code yet. Branch: feat/android-app (from main @ 413e629).
+Goal: native Android client for the existing BarLog API, same look as barlog-web, Google sign-in,
+output a signed APK. No backend changes needed (native apps are not subject to CORS).
+
+SRS coverage: FR-001/FR-003 (Google sign-in + JWT), FR-005..FR-009 (workouts/sets), FR-010 (in-app
+camera recording), FR-011..FR-014 (presigned upload), FR-018..FR-020 (feedback/status), FR-021..FR-023
+(progress), FR-025..FR-027 (history, set detail, compare), NFR-013 (Android 10 / API 29 -> Android 15).
+
+
+1. DECISIONS
+------------
+- Kotlin + Jetpack Compose + Material 3 (chosen over React Native: same token cost, one toolchain,
+  official Google sign-in library, matches the SRS "native Android" wording).
+- Package / applicationId: com.barlog.android   minSdk 29   targetSdk/compileSdk 35
+- Single Activity, Navigation Compose. Hand-written API client: OkHttp + kotlinx.serialization.
+- Video playback: AndroidX Media3 ExoPlayer. Recording: system camera via
+  ActivityResultContracts.CaptureVideo + FileProvider. Gallery: PickVisualMedia (video only).
+- Charts: drawn with Compose Canvas (no chart library).
+- Token + units stored in SharedPreferences (MODE_PRIVATE), like localStorage on the web.
+- Release build, minify OFF (avoids R8/serialization issues), signed with a project keystore.
+- Out of scope for v1: Journal pages, skeleton overlay on videos, editing a set's fields
+  (delete + re-add instead), password reset. Mention them as "on the web app".
+
+
+2. TOOLCHAIN (this machine: Arch, JDK 21 + 27 installed, no unzip -> use python zipfile)
+-----------------------------------------------------------------------------------------
+- Android SDK at ~/Android/Sdk (cmdline-tools/latest, platform-tools, platforms;android-35,
+  build-tools;35.0.0). INSTALLED and verified on 2026-12-10. Quick check:
+      ls ~/Android/Sdk/platforms ~/Android/Sdk/build-tools
+  If ever missing: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager \
+      "platform-tools" "platforms;android-35" "build-tools;35.0.0"   (accept licenses with: yes | ... --licenses)
+- Gradle 8.11.1 unpacked at ~/.local/share/gradle-8.11.1 (only used once to generate the wrapper:
+      ~/.local/share/gradle-8.11.1/bin/gradle wrapper --gradle-version 8.11.1)
+- ALWAYS build with JAVA_HOME=/usr/lib/jvm/java-21-openjdk (system default java is 27, too new for AGP).
+- local.properties: sdk.dir=/home/pipi/Android/Sdk   (gitignored)
+- RAM is tight (~2 GB free): gradle.properties org.gradle.jvmargs=-Xmx2g, kotlin.daemon.jvmargs=-Xmx1g
+
+Versions (all old enough to be stable):
+  AGP 8.7.3 | Gradle 8.11.1 | Kotlin 2.1.0 (+ plugins org.jetbrains.kotlin.plugin.compose and
+  org.jetbrains.kotlin.plugin.serialization 2.1.0) | Compose BOM 2024.12.01 | activity-compose 1.9.3
+  navigation-compose 2.8.5 | lifecycle-runtime-compose / viewmodel-compose 2.8.7 | core-ktx 1.15.0
+  okhttp 4.12.0 | kotlinx-serialization-json 1.7.3 | kotlinx-coroutines-android 1.9.0
+  media3-exoplayer + media3-ui 1.5.0 | credentials + credentials-play-services-auth 1.3.0
+  googleid 1.1.1 | material-icons-extended (from BOM)
+
+
+3. PROJECT LAYOUT
+-----------------
+barlog-android/
+  settings.gradle.kts, build.gradle.kts, gradle.properties, gradle/wrapper/*, gradlew
+  .gitignore            (build/, .gradle/, local.properties, keystore/, keystore.properties, *.apk)
+  keystore/barlog-release.jks + keystore.properties   (gitignored, generated once, see 7)
+  README.md             (build + Google setup steps, short)
+  app/build.gradle.kts  (BuildConfig: API_URL, GOOGLE_WEB_CLIENT_ID; signingConfigs.release)
+  app/src/main/AndroidManifest.xml  (INTERNET, CAMERA not needed for intent; FileProvider)
+  app/src/main/res/xml/file_paths.xml (cache-path "videos/")
+  app/src/main/res/drawable/ic_launcher_foreground.xml (the BarLog logo: two posts + bar + dot)
+  app/src/main/java/com/barlog/android/
+    MainActivity.kt          setContent { BarLogTheme { AppNav() } }
+    data/Api.kt              OkHttp client, all endpoints, error mapping (see 4)
+    data/Models.kt           @Serializable DTOs (see 4)
+    data/Session.kt          token/units prefs, auth state (StateFlow<User?>)
+    data/Upload.kt           presign -> PUT -> confirm, duration via MediaMetadataRetriever
+    auth/GoogleSignIn.kt     Credential Manager flow (see 6)
+    ui/theme/Theme.kt        colors/shapes/typography from section 5
+    ui/components/*.kt       Card, Chips, Seg, Stepper, RpeGrid, StatusPill, FeedbackList, VideoPlayer, Empty
+    ui/screens/LoginScreen, HomeScreen, WorkoutScreen, HistoryScreen, SetDetailScreen,
+               ProgressScreen, CompareScreen, ProfileScreen
+    ui/AppNav.kt             bottom bar: Home, Workout, History, Progress, Profile
+                             (Compare opened from Set detail "Compare with another set" and History top bar)
+
+
+4. API CONTRACT (base = BuildConfig.API_URL, default https://p01--barlog-api--lmlxcx8mrksd.code.run/api)
+----------------------------------------------------------------------------------------------------
+Headers: Authorization: Bearer <token>, Content-Type: application/json. Timeout 30 s.
+Errors: JSON {"message": "...", "status": n}. Network error -> "Cannot reach the BarLog server..."
+401 on anything except /auth/* -> clear token, go to Login. Empty body (204/202) -> null.
+
+Auth
+  POST /auth/google {idToken}               -> {token, user}
+  POST /auth/login  {email, password}       -> {token, user}
+  GET  /auth/me                             -> user
+  PATCH /auth/me {displayName}              -> user
+  POST /auth/logout
+  user = {userId, email, displayName, avatarUrl, preferredUnit, hasPassword, ...}
+
+Workouts
+  GET  /exercises -> [{id:Long, name, type:"PUSH_UP"|"PULL_UP"|"SQUAT"|"DIP"|..., category,
+                       analysisSupported, progressions:[String], hold:Boolean}]
+  GET  /sessions?page=0&size=20 -> {items:[Session], page, size, totalItems, totalPages, hasNext}
+  GET  /sessions/active -> Session or 204
+  POST /sessions {notes} | GET/PATCH {notes}/DELETE /sessions/{id} | PATCH /sessions/{id}/finish
+  POST /sessions/{id}/sets  SetRequest -> Set
+  GET/PATCH/DELETE /sets/{id}
+  GET  /sets?hasVideo=true -> [Set]   (for Compare)
+  GET  /progress?range=7|30|90|all&exerciseId=&progression=
+        -> {totals:{volume,maxReps,sessions}, points:[{date:"YYYY-MM-DD", volume, maxReps, sessions}]}
+  Session = {id, date, startedAt, endedAt?, notes, sets:[Set], mood?}
+  Set = {id, sessionId, sessionDate, exerciseId, exerciseName, setNumber, reps, progression,
+         weightKg:Double, rpe?, notes, createdAt, video?:Video, sets:Int, holdSeconds?, exerciseType,
+         hold:Boolean, perSet:[Int]?}
+  SetRequest = {exerciseId, progression, sets, perSet:[Int], weightKg, rpe?, notes}
+
+Video (FR-012..015)
+  1. POST /sets/{id}/video/upload-url {fileName, contentType, sizeBytes}
+        -> {key, uploadUrl, headers:{...}, expiresAt}
+  2. PUT uploadUrl with EXACTLY those headers, body = file bytes, Content-Length = sizeBytes
+        (OkHttp RequestBody with contentLength(); stream from contentResolver)
+  3. POST /sets/{id}/video/confirm {key, fileName, durationSeconds?} -> Video
+  POST /videos/{id}/reanalyze
+  Allowed: video/mp4, video/quicktime, video/webm; max 100 MB; non-empty.
+  Video = {id, url (presigned GET, 15 min), status:"UPLOADED"|"PROCESSING"|"COMPLETED"|"FAILED",
+           analysis?, fileName, durationSeconds}
+  analysis (loose JsonObject) = {status, overall:"GOOD"|"NEEDS_IMPROVEMENT"|"FAILED", repsDetected,
+           partialReps, holdSeconds?, summary, failureReason?, exercise?, items:[{type:"POSITIVE"|
+           "WARNING"|"ERROR", t:"0:03", text}], track? (ignore in v1)}
+  Poll GET /sets/{id} every 3 s while status is UPLOADED/PROCESSING.
+  failureReason text: POOR_LIGHTING "The video was too dark to read your movement." | OCCLUSION
+  "Part of your body was hidden from the camera." | DETECTION_FAILED "We could not find your body in
+  the video." | SERVICE_UNAVAILABLE "Form analysis is offline right now. Your video is saved."
+
+
+5. LOOK (copy from barlog-web/src/styles.css)
+---------------------------------------------
+Colors: bg #F2F5F3, surface #FFFFFF, ink #22302D, muted #6B7B77, line #DDE5E1, accent #5B8A78,
+        accentInk #3F6B59, accentSoft #E3EEE9, sky #8FA9BD, warn #9A7230 / warnSoft #F7EFDC,
+        bad #A05555 / badSoft #F6E4E4, seg track #E6ECE9, neutral pill #E8EDEA.
+Shapes: card 18dp radius + 1dp line border, no elevation; stat 14dp; buttons/inputs 12dp;
+        chips and pills fully rounded; big button 14dp. Light theme only (web has no dark mode).
+Type: system sans; page title 28sp bold (-0.02em), h2 18sp semibold, body 16sp, small 14sp, muted color.
+Components to mirror: page head (title + muted subtitle), 3-up stat tiles, chips with
+accentSoft+accent border when selected, segmented control (Progress ranges / metric),
+stepper (- [value] +, 44dp buttons), RPE grid 1-10 (toggle), status pill (Analyzing / Good form /
+Needs work / Analysis failed), feedback rows with 6dp colored left bar (green/amber/red bg soft),
+empty state (title + text + primary button). Logo: two dark posts, sage crossbar, sky dot.
+
+
+6. GOOGLE SIGN-IN (Credential Manager)
+--------------------------------------
+- GetGoogleIdOption(serverClientId = WEB client id
+  831632711306-sh4tr9ujur9u0d1eqdgcr8bmkno8d8vg.apps.googleusercontent.com,
+  filterByAuthorizedAccounts=false), then GetCredentialRequest -> GoogleIdTokenCredential.idToken
+  -> POST /auth/google. The token's audience is the WEB client id, so the backend accepts it unchanged.
+- Fallback button "Sign in with email" (POST /auth/login) so the app works even before Google is set up.
+- USER MUST DO in Google Cloud Console (same project as the web client):
+  Credentials -> Create OAuth client ID -> Android -> package com.barlog.android,
+  SHA-1 = from: keytool -list -v -keystore barlog-android/keystore/barlog-release.jks -alias barlog
+  (also add the debug keystore SHA-1 if testing debug builds: ~/.android/debug.keystore, pass "android").
+  Consent screen in Testing -> the Google account must be a Test user.
+  Without the Android client, Credential Manager returns "No credentials available" / error 10.
+
+
+7. SIGNING + OUTPUT
+-------------------
+keytool (JDK 21) -genkeypair -v -keystore keystore/barlog-release.jks -alias barlog -keyalg RSA
+  -keysize 2048 -validity 10000 -dname "CN=BarLog" ; random store/key password -> keystore.properties
+  (gitignored; NEVER commit or paste). Keep a backup: losing it means new SHA-1 + reinstall.
+Build:  cd barlog-android && JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew assembleRelease
+APK:    app/build/outputs/apk/release/app-release.apk  -> copy to repo-root? NO: give the path; APKs
+        stay out of git. Install: adb install -r, or send the file to the phone ("install unknown apps").
+
+
+8. BUILD ORDER (small commits, Conventional Commits, one concern each)
+-----------------------------------------------------------------------
+ 1. build(android): Gradle project skeleton, wrapper, theme, empty MainActivity -> assembleDebug works
+ 2. feat(android): API client + models + session store (+ unit tests for JSON parsing/errors)
+ 3. feat(android): login (email + Google) and bottom-bar navigation
+ 4. feat(android): home dashboard (week stats, recent sessions, latest form check)
+ 5. feat(android): workout flow (start, chips, steppers, RPE, add exercise, list, finish/discard)
+ 6. feat(android): record/pick video, presigned upload, analysis polling, feedback
+ 7. feat(android): history (paged, delete session) + set detail (player, feedback, reanalyze, replace, delete)
+ 8. feat(android): progress (ranges, exercise filter, Canvas line/bar chart, totals)
+ 9. feat(android): compare (two players, play/pause/restart both, "what changed")
+10. feat(android): profile (avatar/initials, display name, kg/lb, sign out)
+11. build(android): release signing + README; assembleRelease -> APK
+Then: open PR feat/android-app -> develop.
+
+
+9. OPEN ITEMS FROM DEPLOYMENT (context, 2026-12-10)
+---------------------------------------------------
+- Live: web https://barlog-two.vercel.app | API https://p01--barlog-api--lmlxcx8mrksd.code.run
+  (Northflank, nf-compute-20) | pose service barlog-analysis:7860 (Northflank, private) |
+  DB + video storage: Supabase project zgsjlorghcdlwqlaqupj (Storage S3 endpoint
+  https://zgsjlorghcdlwqlaqupj.storage.supabase.co/storage/v1/s3, bucket barlog-videos).
+- Not yet confirmed by the user: end-to-end test on the live site (Google sign-in, upload, analysis time).
+- PR #13 (Supabase storage docs + orphan cleanup) still open; then develop -> main.
+- Branch feat/pi-deploy (Raspberry Pi + Tailscale Funnel scripts) is local only, not pushed.
+- Secrets that were pasted in chat should be rotated: Supabase DB password, JWT secret,
+  Supabase S3 key, ANALYSIS_API_KEY; old AWS keys deleted once the AWS account is restored
+  (AWS support case 179679716800063).
+- docs/DEPLOYMENT.md still describes Render/Hugging Face; update to Northflank + Supabase Storage,
+  and the newer *.storage.supabase.co endpoint format.
+- Spring prints "Using generated security password": remove the default in-memory user later.
