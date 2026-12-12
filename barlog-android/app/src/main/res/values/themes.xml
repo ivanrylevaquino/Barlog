@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.BarLog" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#F2F5F3</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
